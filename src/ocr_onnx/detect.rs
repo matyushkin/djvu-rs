@@ -193,10 +193,14 @@ impl TextDetector {
 /// 2. Group text pixels into 4-connected components (iterative flood fill).
 /// 3. Drop components whose mean probability is below `options.min_box_score`
 ///    or whose bounding box is smaller than `options.min_box_size`.
-/// 4. Expand each box by the DBNet unclip offset `w·h·ratio / (2·(w+h))`,
-///    clamped to the map.
-/// 5. Scale boxes from map coordinates to `page_w × page_h` and sort them
-///    top-to-bottom, then left-to-right.
+/// 4. Expand each box by the DBNet unclip offset `A·ratio / L`, clamped to
+///    the map. `A` is the component's pixel count and `L` the perimeter of
+///    a straight strip of the same length and area. Upstream DBNet uses the
+///    region polygon's area; the bounding box's area overstates it for a
+///    slanted or curved line, and the oversized offset then swallows the
+///    neighbouring lines (#1004).
+/// 5. Scale boxes from map coordinates to `page_w × page_h` and put them in
+///    reading order (see [`reading_order`]).
 pub fn boxes_from_prob_map(
     prob: &[f32],
     map_w: u32,
@@ -268,8 +272,9 @@ pub fn boxes_from_prob_map(
 
         // DBNet predicts shrunk kernels; grow the box back by the unclip
         // offset, clamped to the map.
-        let area = box_w as f32 * box_h as f32;
-        let perimeter = 2.0 * (box_w as f32 + box_h as f32);
+        let area = count as f32;
+        let length = box_w.max(box_h) as f32;
+        let perimeter = 2.0 * (length + area / length);
         let offset = (area * options.unclip_ratio / perimeter).round() as usize;
         let x0 = min_x.saturating_sub(offset);
         let y0 = min_y.saturating_sub(offset);
@@ -292,8 +297,57 @@ pub fn boxes_from_prob_map(
         });
     }
 
-    boxes.sort_by_key(|r| (r.y, r.x));
-    boxes
+    reading_order(boxes)
+}
+
+/// How many of the most recent lines a box may join. A small window keeps
+/// the grouping linear in the box count; a box from a line further up is
+/// never a candidate anyway once later lines have started.
+const LINE_LOOKBACK: usize = 6;
+
+/// Put text boxes in reading order: lines top to bottom, boxes left to
+/// right within a line.
+///
+/// Sorting by the top-left corner alone splits a line whenever one of its
+/// pieces starts a few pixels lower (a word without ascenders, a slanted
+/// line), and the pieces of different lines then interleave (#1004).
+///
+/// A box joins an existing line when its vertical centre lies inside the
+/// span of some box of that line and that box's centre lies inside its own,
+/// and it does not overlap any of the line's boxes horizontally by more
+/// than a quarter of the narrower width (two boxes stacked on top of each
+/// other are two lines, not one). Lines are then sorted by mean centre.
+fn reading_order(mut boxes: Vec<Rect>) -> Vec<Rect> {
+    // Twice the vertical centre: integer arithmetic, no rounding.
+    let centre2 = |r: &Rect| 2 * r.y + r.height;
+    let spans = |r: &Rect, c2: u32| 2 * r.y <= c2 && c2 <= 2 * (r.y + r.height);
+    boxes.sort_by_key(|r| (centre2(r), r.x));
+
+    let mut lines: Vec<Vec<Rect>> = Vec::new();
+    for b in boxes {
+        let joins = |line: &&mut Vec<Rect>| {
+            line.iter().all(|o| {
+                let overlap = (b.x + b.width)
+                    .min(o.x + o.width)
+                    .saturating_sub(b.x.max(o.x));
+                overlap * 4 < b.width.min(o.width)
+            }) && line
+                .iter()
+                .any(|o| spans(o, centre2(&b)) && spans(&b, centre2(o)))
+        };
+        match lines.iter_mut().rev().take(LINE_LOOKBACK).find(joins) {
+            Some(line) => line.push(b),
+            None => lines.push(vec![b]),
+        }
+    }
+
+    for line in &mut lines {
+        line.sort_by_key(|r| r.x);
+    }
+    lines.sort_by_key(|line| {
+        line.iter().map(|r| u64::from(centre2(r))).sum::<u64>() / line.len() as u64
+    });
+    lines.into_iter().flatten().collect()
 }
 
 #[cfg(test)]
@@ -344,6 +398,70 @@ mod tests {
         for b in &boxes {
             assert!(b.x + b.width <= 1000 && b.y + b.height <= 500);
         }
+    }
+
+    fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn pieces_of_one_line_stay_together_left_to_right() {
+        // Line 1: a right piece that starts higher than the left piece
+        // (sorting by top-left corner would put it first). Line 2 below,
+        // with its left piece starting higher than line 1's left piece
+        // would not matter — it is a full line height lower.
+        let boxes = vec![
+            rect(400, 100, 200, 40), // line 1, right, top 100
+            rect(10, 108, 380, 36),  // line 1, left, top 108
+            rect(10, 150, 300, 40),  // line 2, left
+            rect(320, 146, 280, 40), // line 2, right, starts higher
+        ];
+        let ordered = reading_order(boxes);
+        let xs_ys: Vec<_> = ordered.iter().map(|r| (r.x, r.y)).collect();
+        assert_eq!(xs_ys, [(10, 108), (400, 100), (10, 150), (320, 146)]);
+    }
+
+    #[test]
+    fn stacked_boxes_are_separate_lines() {
+        // Two overlapping-in-height boxes over the same columns: two lines.
+        let boxes = vec![rect(10, 130, 500, 50), rect(10, 100, 500, 50)];
+        let ordered = reading_order(boxes);
+        assert_eq!(ordered[0].y, 100);
+        assert_eq!(ordered[1].y, 130);
+    }
+
+    #[test]
+    fn slanted_line_does_not_swallow_its_neighbours() {
+        // A thin diagonal stroke 3 px thick spanning 60×20 map px: its
+        // bounding box is far larger than its area. The unclip offset must
+        // follow the area, so the box grows by a few pixels, not by the
+        // bounding-box formula's 9.
+        let (w, h) = (80usize, 40usize);
+        let mut map = vec![0.0f32; w * h];
+        for x in 10..70usize {
+            let y0 = 10 + (x - 10) / 3;
+            for y in y0..y0 + 3 {
+                map[y * w + x] = 0.9;
+            }
+        }
+        let boxes = boxes_from_prob_map(
+            &map,
+            w as u32,
+            h as u32,
+            80,
+            40,
+            &DetectorOptions::default(),
+        );
+        assert_eq!(boxes.len(), 1);
+        let b = &boxes[0];
+        // Core spans x 10..70, y 10..32; area-based offset ≈ 2.
+        assert!(b.x >= 6 && b.y >= 6, "{b:?}");
+        assert!(b.x + b.width <= 74 && b.y + b.height <= 36, "{b:?}");
     }
 
     #[test]
