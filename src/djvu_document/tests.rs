@@ -1764,17 +1764,17 @@ fn legacy_bm44_rejects_color_bitstream() {
 }
 
 /// `component_directory` gives an entry its DIRM title (flag 0x40), and the
-/// id when the entry has none.
+/// id when the entry has none or an empty one.
 #[test]
 fn component_directory_title_defaults_to_id() {
     use crate::dirm::DirmPayload;
     let chicken = std::fs::read(assets_path().join("chicken.djvu")).unwrap();
-    let mut meta = vec![0u8; 6];
-    meta.extend_from_slice(&[0x41, 0x01]);
-    meta.extend_from_slice(b"p1.djvu\0xv\0p2.djvu\0");
+    let mut meta = vec![0u8; 9];
+    meta.extend_from_slice(&[0x41, 0x01, 0x41]);
+    meta.extend_from_slice(b"p1.djvu\0xv\0p2.djvu\0p3.djvu\0\0");
     let dirm = DirmPayload {
         flags: 0x01,
-        nfiles: 2,
+        nfiles: 3,
         offsets: Vec::new(),
         metadata: crate::bzz_encode::bzz_encode(&meta),
     };
@@ -1787,5 +1787,5 @@ fn component_directory_title_defaults_to_id() {
     let titles: Vec<_> = (doc.component_directory().unwrap().into_iter())
         .map(|entry| entry.title)
         .collect();
-    assert_eq!(titles, ["xv", "p2.djvu"]);
+    assert_eq!(titles, ["xv", "p2.djvu", "p3.djvu"]);
 }

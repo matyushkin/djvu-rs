@@ -86,6 +86,7 @@ where
 /// `T` thumbnail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct ComponentDirectoryEntry {
     /// Component classification letter (`P`, `I`, or `T`).
     pub kind: char,

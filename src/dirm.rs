@@ -267,7 +267,7 @@ impl DirmPayload {
                 let _ = read_nt_string(&meta, &mut pos);
             }
             let title = if flag & 0x40 != 0 {
-                read_nt_string(&meta, &mut pos)
+                read_nt_string(&meta, &mut pos).filter(|t| !t.is_empty())
             } else {
                 None
             };
