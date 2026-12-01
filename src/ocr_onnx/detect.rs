@@ -200,7 +200,7 @@ impl TextDetector {
 ///    slanted or curved line, and the oversized offset then swallows the
 ///    neighbouring lines (#1004).
 /// 5. Scale boxes from map coordinates to `page_w × page_h` and put them in
-///    reading order (see [`reading_order`]).
+///    reading order: lines top to bottom, boxes left to right within a line.
 pub fn boxes_from_prob_map(
     prob: &[f32],
     map_w: u32,
