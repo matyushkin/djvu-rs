@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796161747185,
+  "lastUpdate": 1796168716714,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28312,6 +28312,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 33919000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "517c1045409831b8078594f489e2235fc4dcee5b",
+          "message": "fix(export): resolve #<title> outline links through DIRM page titles (#1028)\n\nThe PDF and EPUB exporters read every `#x` link as a page number. In a\nscanned book whose pages are titled with the printed page numbers, the\nbookmark `#1` opened the first scan, not the page titled `1`, and `#xv`\ndid not resolve at all.\n\nPageNames resolves a link in the order djview uses: page id, then\n`#+N` / `#-N`, then page title, then a page number, then the same name\nwithout spaces. The PDF outline, the EPUB table of contents and the EPUB\npage links use it. A document without page titles resolves as before.\n\nCloses #1026",
+          "timestamp": "2026-12-02T01:19:29+02:00",
+          "tree_id": "17a44e26eca6230428a201d569f0cc37c36e5ef8",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/517c1045409831b8078594f489e2235fc4dcee5b"
+        },
+        "date": 1796168714194,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 142000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7432000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 47071000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45134000,
             "range": "± 0",
             "unit": "ns/iter"
           }
