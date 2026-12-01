@@ -241,6 +241,73 @@ pub(crate) fn bookmark_page_index(url: &str) -> Option<usize> {
     None
 }
 
+/// The names a `#name` link inside a document can refer to a page by.
+///
+/// DjVu links name a page by its component id or by its DIRM title, and
+/// scanned books often title their pages with the printed page number. So
+/// `#1` can mean the page titled `1`, which may be the 15th page after the
+/// front matter (#1026).
+///
+/// `#[allow(dead_code)]`: only the `pdf`/`epub`-gated exporters use it.
+#[allow(dead_code)]
+#[derive(Debug, Default)]
+pub(crate) struct PageNames {
+    /// Component id of each page, in page order.
+    ids: Vec<String>,
+    /// DIRM title of each page, in page order (the id when it has none).
+    titles: Vec<String>,
+}
+
+#[allow(dead_code)]
+impl PageNames {
+    /// Read the page ids and titles from the document's DIRM directory. A
+    /// document without one (a single page) or with an unreadable one gives
+    /// no names, and links then resolve as page numbers only.
+    pub(crate) fn from_document(doc: &DjVuDocument) -> Self {
+        let pages = doc
+            .component_directory()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| entry.kind == 'P');
+        let (ids, titles) = pages.map(|entry| (entry.id, entry.title)).unzip();
+        Self { ids, titles }
+    }
+
+    /// Resolve an internal link to a 0-based page index, in the order the
+    /// `djview` viewer uses: page id, then the `#+N` / `#-N` forms, then page
+    /// title, then a page number (see [`bookmark_page_index`]), then the same
+    /// with spaces removed. Returns `None` for external URLs and names no
+    /// rule matches.
+    pub(crate) fn resolve(&self, url: &str) -> Option<usize> {
+        let name = url.strip_prefix('#')?;
+        if let Some(i) = self.ids.iter().position(|id| id == name) {
+            return Some(i);
+        }
+        let relative = name.len() > 1
+            && name.starts_with(['+', '-'])
+            && name[1..].bytes().all(|b| b.is_ascii_digit());
+        if !relative && let Some(i) = self.titles.iter().position(|t| t == name) {
+            return Some(i);
+        }
+        if let Some(i) = bookmark_page_index(url) {
+            return Some(i);
+        }
+        if name.contains(' ') {
+            return self.resolve(&url.replace(' ', ""));
+        }
+        None
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new(ids: &[&str], titles: &[&str]) -> Self {
+        let owned = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect();
+        Self {
+            ids: owned(ids),
+            titles: owned(titles),
+        }
+    }
+}
+
 /// A leaf text span: a `Word` or `Character` zone with non-empty text.
 ///
 /// Borrows from the source [`TextLayer`]; `rect` is in top-left-origin pixels
@@ -357,6 +424,56 @@ pub(crate) fn shape_bbox(shape: &Shape) -> Option<AnnotRect> {
         width,
         height,
     })
+}
+
+/// A four-page book whose DIRM titles its pages `i`, `ii`, `1`, `2`, with
+/// bookmarks `#1` (to the third page) and `#ii` (to the second), for the
+/// exporters' outline tests (#1026). Each page is `chicken.djvu`.
+#[cfg(test)]
+pub(crate) fn titled_book() -> DjVuDocument {
+    use crate::dirm::DirmPayload;
+    use crate::djvu_document::DjVuBookmark;
+    use crate::iff::{Chunk, EmitPart};
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("references/djvujs/library/assets/chicken.djvu");
+    let chicken = std::fs::read(assets).expect("chicken.djvu");
+    // DIRM metadata: sizes (3 bytes each), flags (0x41: page with a title),
+    // then id and title per page.
+    let mut meta = vec![0u8; 12];
+    meta.extend_from_slice(&[0x41; 4]);
+    for (id, title) in [("p1", "i"), ("p2", "ii"), ("p3", "1"), ("p4", "2")] {
+        meta.extend_from_slice(format!("{id}.djvu\0{title}\0").as_bytes());
+    }
+    let dirm = DirmPayload {
+        flags: 0x01,
+        nfiles: 4,
+        offsets: Vec::new(),
+        metadata: crate::bzz_encode::bzz_encode(&meta),
+    };
+    let bookmark = |title: &str, url: &str| DjVuBookmark {
+        title: title.to_string(),
+        url: url.to_string(),
+        children: Vec::new(),
+    };
+    let navm =
+        crate::navm_encode::encode_navm(&[bookmark("Chapter 1", "#1"), bookmark("Preface", "#ii")])
+            .expect("two bookmarks fit");
+    let dirm = Chunk::Leaf {
+        id: *b"DIRM",
+        data: dirm.encode(),
+    };
+    let navm = Chunk::Leaf {
+        id: *b"NAVM",
+        data: navm,
+    };
+    let djvm =
+        crate::iff::partial_emit(*b"DJVM", &[EmitPart::Chunk(&dirm), EmitPart::Chunk(&navm)])
+            .expect("fits within u32");
+    DjVuDocument::parse_with_resolver(
+        &djvm,
+        Some(|_: &str| Ok::<_, crate::djvu_document::DocError>(chicken.clone())),
+    )
+    .expect("indirect book parses")
 }
 
 #[cfg(test)]
@@ -595,6 +712,64 @@ mod tests {
         // Horizontal (zero height) and vertical (zero width) lines enclose no area.
         assert!(shape_bbox(&Shape::Line(2, 5, 20, 5)).is_none());
         assert!(shape_bbox(&Shape::Line(5, 2, 5, 20)).is_none());
+    }
+
+    // ── PageNames ────────────────────────────────────────────────────────────
+
+    /// A book with two front-matter pages: titles `i`, `ii`, then `1`, `2`.
+    fn book() -> PageNames {
+        PageNames::new(
+            &["p0001.djvu", "p0002.djvu", "p0003.djvu", "p0004.djvu"],
+            &["i", "ii", "1", "2"],
+        )
+    }
+
+    #[test]
+    fn page_names_resolve_a_number_through_the_title_first() {
+        // `#1` is the page titled `1`, the third page, not the first.
+        assert_eq!(book().resolve("#1"), Some(2));
+        assert_eq!(book().resolve("#ii"), Some(1));
+    }
+
+    #[test]
+    fn page_names_resolve_an_id_before_a_title() {
+        let names = PageNames::new(&["a", "b"], &["b", "a"]);
+        assert_eq!(names.resolve("#b"), Some(1));
+        assert_eq!(book().resolve("#p0004.djvu"), Some(3));
+    }
+
+    #[test]
+    fn page_names_fall_back_to_page_numbers() {
+        // No title `3`: a plain number is the page number, as before.
+        assert_eq!(book().resolve("#3"), Some(2));
+        assert_eq!(book().resolve("#page=4"), Some(3));
+        // `#+N` / `#-N` keep their old meaning even when a title matches.
+        let names = PageNames::new(&["a", "b"], &["+1", "b"]);
+        assert_eq!(names.resolve("#+1"), Some(0));
+    }
+
+    #[test]
+    fn page_names_retry_without_spaces() {
+        assert_eq!(book().resolve("#p0002 .djvu"), Some(1));
+    }
+
+    #[test]
+    fn page_names_read_ids_and_titles_from_the_document() {
+        let doc = titled_book();
+        let names = PageNames::from_document(&doc);
+        assert_eq!(names.resolve("#1"), Some(2));
+        assert_eq!(names.resolve("#ii"), Some(1));
+        assert_eq!(names.resolve("#p4.djvu"), Some(3));
+        let urls: Vec<_> = doc.bookmarks().iter().map(|b| b.url.as_str()).collect();
+        assert_eq!(urls, ["#1", "#ii"]);
+    }
+
+    #[test]
+    fn page_names_without_a_directory_resolve_numbers_only() {
+        let names = PageNames::default();
+        assert_eq!(names.resolve("#1"), Some(0));
+        assert_eq!(names.resolve("#ii"), None);
+        assert_eq!(names.resolve("https://example.com"), None);
     }
 
     // ── bookmark_page_index ──────────────────────────────────────────────────
