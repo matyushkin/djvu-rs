@@ -248,7 +248,124 @@ measurement:
 
 Open next steps, which this run does not measure:
 
-- Line detection and line order of `ocr-onnx` on dense Latin pages.
+- Line detection and line order of `ocr-onnx` on dense Latin pages. Done
+  in #1004, see the next section.
 - The separate Latin recognition model. The manifest pins it, but the
   pipeline uses the Cyrillic model for every page. The dictionary of the
   Cyrillic model also covers Latin letters.
+
+### Line boxes and line order (#1004)
+
+The set, the harness and the decision rule are the ones above, unchanged.
+Only `src/ocr_onnx/detect.rs` changed.
+
+#### Causes
+
+The detector output was printed for `herzl-jewish-state-1917` page 45 and
+`twain-stormfield-1909` page 48: each box, its recognized text, and the
+boxes drawn over the render. Two causes explain the missing and misplaced
+text.
+
+1. **Boxes swallowed their neighbour lines.** DBNet finds a shrunk core of
+   each line and grows it back by an offset `area × 1.5 / perimeter`.
+   Upstream takes the area of the line polygon. Our code took the area of
+   the core's bounding box. A slightly slanted or curved line has a bounding
+   box much larger than its core, so the offset grew too large. On page 45
+   the body lines are about 33 px apart. The correct boxes are 51 to 59 px
+   high, but eight boxes at the top of the page were 69 to 78 px high and
+   covered two printed lines each. The recognizer read each of them as
+   unreadable text, for example `cou aivi fore lndilmleono` for "country to
+   earn a living in foreign lands—will assemble on a soil".
+2. **Boxes were sorted by their top-left corner.** When the detector splits
+   one printed line into pieces, a piece that starts a few pixels higher
+   comes first, even if it is the right half of the line. On page 45 the
+   line "sisters. Members of a new civilization marry young. This can" came
+   out as "Members … This can" first and "sisters." after it, because the
+   right piece starts at y = 506 and the left piece at y = 511. On
+   `twain-stormfield-1909` page 48 the same kind of swap was the only error
+   of the page (CER 0.0189).
+
+#### Change
+
+- The unclip offset uses the component's pixel count as the area, and the
+  perimeter of a straight strip of the same length and area.
+- Boxes are grouped into lines: a box joins a line when the vertical
+  centres of the two boxes lie inside each other's height, and the boxes do
+  not overlap horizontally by more than a quarter of the narrower one.
+  Lines go top to bottom by mean centre, boxes left to right within a line.
+
+Each part was measured on its own. Sorting into lines alone gave Latin
+CER 0.0355 and Cyrillic CER 0.0254. Both parts together gave the result
+below. A larger unclip ratio moves error from Latin to Cyrillic (ratio 1.8:
+0.0165 and 0.0283; ratio 2.1: 0.0176 and 0.0263). The change keeps the
+upstream ratio 1.5, which gives the lowest total, and does not tune it on
+this set. A larger detector input (long side 1280 or 1600 px instead of
+960) made both scripts worse and is not part of the change.
+
+#### Results
+
+One run on 2026-12-01 on the same machine. The machine was under heavy
+other load during the run (load average about 270 on 10 cores), and
+Tesseract, which the change does not touch, took about four times longer
+per page than on 2026-11-17. The times of this run are therefore not
+comparable and are not reported. Speed is outside the scope of #1004.
+
+| Script | Pages | Reference chars | Backend | CER | WER |
+|--------|-------|-----------------|---------|-----|-----|
+| Cyrillic | 10 | 12462 | `ocr-onnx` | 0.0293 | 0.1601 |
+| Cyrillic | 10 | 12462 | `ocr-tesseract` | 0.0561 | 0.2388 |
+| Latin | 10 | 19712 | `ocr-onnx` | 0.0152 | 0.0409 |
+| Latin | 10 | 19712 | `ocr-tesseract` | 0.0128 | 0.0289 |
+
+| Scan | `ocr-onnx` CER before | `ocr-onnx` CER after | `ocr-tesseract` CER |
+|------|-----------------------|----------------------|---------------------|
+| bulgakov-rasskazy-1926 | 0.0409 | 0.0278 | 0.0349 |
+| bulgakov-diavoliada-1925 | 0.0255 | 0.0299 | 0.0649 |
+| twain-stormfield-1909 | 0.0055 | 0.0017 | 0.0036 |
+| herzl-jewish-state-1917 | 0.0762 | 0.0183 | 0.0148 |
+
+| Scan | Page | Reference chars | onnx CER before | onnx CER after | onnx WER after |
+|------|------|-----------------|-----------------|----------------|----------------|
+| bulgakov-rasskazy-1926 | 12 | 518 | 0.1042 | 0.0676 | 0.1667 |
+| bulgakov-rasskazy-1926 | 22 | 1126 | 0.0107 | 0.0115 | 0.0485 |
+| bulgakov-rasskazy-1926 | 34 | 537 | 0.0093 | 0.0130 | 0.0652 |
+| bulgakov-rasskazy-1926 | 45 | 766 | 0.0940 | 0.0509 | 0.4176 |
+| bulgakov-rasskazy-1926 | 55 | 720 | 0.0097 | 0.0111 | 0.0374 |
+| bulgakov-diavoliada-1925 | 20 | 1544 | 0.0272 | 0.0253 | 0.1481 |
+| bulgakov-diavoliada-1925 | 52 | 1732 | 0.0191 | 0.0248 | 0.1328 |
+| bulgakov-diavoliada-1925 | 82 | 2019 | 0.0317 | 0.0381 | 0.2258 |
+| bulgakov-diavoliada-1925 | 112 | 1661 | 0.0355 | 0.0385 | 0.2017 |
+| bulgakov-diavoliada-1925 | 145 | 1839 | 0.0141 | 0.0218 | 0.1524 |
+| twain-stormfield-1909 | 24 | 686 | 0.0044 | 0.0029 | 0.0222 |
+| twain-stormfield-1909 | 48 | 741 | 0.0189 | 0.0000 | 0.0000 |
+| twain-stormfield-1909 | 73 | 750 | 0.0013 | 0.0013 | 0.0065 |
+| twain-stormfield-1909 | 97 | 687 | 0.0000 | 0.0000 | 0.0000 |
+| twain-stormfield-1909 | 121 | 743 | 0.0027 | 0.0040 | 0.0229 |
+| herzl-jewish-state-1917 | 13 | 2612 | 0.0490 | 0.0199 | 0.0732 |
+| herzl-jewish-state-1917 | 25 | 3695 | 0.0947 | 0.0171 | 0.0438 |
+| herzl-jewish-state-1917 | 35 | 3412 | 0.0507 | 0.0226 | 0.0416 |
+| herzl-jewish-state-1917 | 45 | 3363 | 0.0782 | 0.0143 | 0.0389 |
+| herzl-jewish-state-1917 | 55 | 3023 | 0.1039 | 0.0179 | 0.0515 |
+
+The synthetic corpus test (`corpus_baseline_holds_for_pinned_models`)
+passes with the change.
+
+#### What it means
+
+- Latin CER drops from 0.0633 to 0.0152, close to Tesseract's 0.0128. On
+  `herzl-jewish-state-1917` the gap shrinks from five times to about 1.2
+  times. On `twain-stormfield-1909` `ocr-onnx` is now better than
+  Tesseract.
+- Cyrillic CER goes from 0.0300 to 0.0293. It improves on
+  `bulgakov-rasskazy-1926` and gets slightly worse on all five pages of
+  `bulgakov-diavoliada-1925`. The added errors there are confusions of
+  similar letters (`и`/`н`, `п`/`н`, `е`/`с`), not lost text: the tighter
+  boxes give the recognizer a slightly different crop. Sorting into lines
+  alone left this book unchanged (0.0255).
+- Under the decision rule `ocr-onnx` stays experimental: on Latin it is
+  still worse than Tesseract.
+- The remaining Latin errors are mostly wrong characters, not lost lines:
+  the lost `f` of the `fi` and `fl` ligatures, small-capital headings read
+  as capitals (`THE PHENOMENON OF MULTITUDES`), dashes read as `_`, and a
+  few stray marks. A few short pieces still land in the wrong place. The
+  separate Latin recognition model is the next thing to measure.
