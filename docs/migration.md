@@ -1267,6 +1267,14 @@ that checks its model files returns it.
 A later 1.x release can then add a variant that holds data which is not
 `Copy`.
 
+### `ComponentDirectoryEntry` has a `title` field and is `#[non_exhaustive]`
+
+`DjVuDocument::component_directory` gives each entry its DIRM title: the
+page name a viewer shows, which `#<title>` links refer to, or the id when the
+directory gives none. Like the report structs, `ComponentDirectoryEntry` is
+now `#[non_exhaustive]`: your code can read its fields but cannot build one
+with a struct literal, and a pattern that names its fields needs `..`.
+
 ## Fixes that change results
 
 These releases have no breaking change in the API. They fix decoding
