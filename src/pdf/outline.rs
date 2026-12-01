@@ -8,6 +8,7 @@ pub(super) fn build_outline<W: std::io::Write>(
     w: &mut PdfWriter<W>,
     bookmarks: &[DjVuBookmark],
     page_ids: &[usize],
+    names: &crate::export_common::PageNames,
 ) -> Result<Option<usize>, PdfError> {
     if bookmarks.is_empty() {
         return Ok(None);
@@ -16,7 +17,7 @@ pub(super) fn build_outline<W: std::io::Write>(
     let outline_id = w.alloc_id();
 
     // Flatten the bookmark tree into outline item objects
-    let item_ids = build_outline_items(w, bookmarks, outline_id, page_ids)?;
+    let item_ids = build_outline_items(w, bookmarks, outline_id, page_ids, names)?;
 
     if item_ids.is_empty() {
         return Ok(None);
@@ -41,6 +42,7 @@ pub(super) fn build_outline_items<W: std::io::Write>(
     bookmarks: &[DjVuBookmark],
     parent_id: usize,
     page_ids: &[usize],
+    names: &crate::export_common::PageNames,
 ) -> Result<Vec<usize>, PdfError> {
     let mut ids = Vec::new();
 
@@ -63,10 +65,10 @@ pub(super) fn build_outline_items<W: std::io::Write>(
         };
 
         // Resolve bookmark URL to page index
-        let dest = resolve_bookmark_dest(&bm.url, page_ids);
+        let dest = resolve_bookmark_dest(&bm.url, page_ids, names);
 
         // Build children
-        let child_ids = build_outline_items(w, &bm.children, item_id, page_ids)?;
+        let child_ids = build_outline_items(w, &bm.children, item_id, page_ids, names)?;
         let children_str = if !child_ids.is_empty() {
             let first = child_ids[0];
             let last = *child_ids.last().unwrap();
@@ -97,9 +99,14 @@ pub(super) fn count_outline_items(bookmarks: &[DjVuBookmark]) -> usize {
 }
 
 /// Resolve a DjVu bookmark URL to a PDF destination string.
-/// DjVu internal URLs look like `#page_N` or `#+N` or `#-N`.
-pub(super) fn resolve_bookmark_dest(url: &str, page_ids: &[usize]) -> String {
-    if let Some(idx) = crate::export_common::bookmark_page_index(url)
+/// DjVu internal URLs name a page by id or title (`#p0015.djvu`, `#1`), or by
+/// number (`#page_N`, `#+N`, `#-N`); see [`PageNames::resolve`](crate::export_common::PageNames::resolve).
+pub(super) fn resolve_bookmark_dest(
+    url: &str,
+    page_ids: &[usize],
+    names: &crate::export_common::PageNames,
+) -> String {
+    if let Some(idx) = names.resolve(url)
         && let Some(&pid) = page_ids.get(idx)
     {
         return format!(" /Dest [{pid} 0 R /Fit]");

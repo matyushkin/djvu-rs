@@ -315,7 +315,8 @@ fn djvu_to_pdf_impl<W: std::io::Write>(
     }
 
     // Build outline from bookmarks
-    let outline_id = build_outline(&mut w, doc.bookmarks(), &page_obj_ids)?;
+    let names = crate::export_common::PageNames::from_document(doc);
+    let outline_id = build_outline(&mut w, doc.bookmarks(), &page_obj_ids, &names)?;
 
     // Pages object
     let kids = page_obj_ids

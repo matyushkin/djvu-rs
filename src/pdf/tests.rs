@@ -1,4 +1,5 @@
 use super::*;
+use crate::export_common::PageNames;
 
 #[test]
 fn test_pdf_escape_string() {
@@ -18,7 +19,7 @@ fn test_px_to_pt() {
 #[test]
 fn test_resolve_bookmark_dest_page_number() {
     let page_ids = vec![10, 20, 30];
-    let dest = resolve_bookmark_dest("#1", &page_ids);
+    let dest = resolve_bookmark_dest("#1", &page_ids, &PageNames::default());
     assert!(dest.contains("10 0 R"));
 }
 
@@ -132,7 +133,7 @@ fn test_pdf_writer_multiple_objects() {
 #[test]
 fn test_resolve_bookmark_dest_page_prefix() {
     let page_ids = vec![10, 20, 30];
-    let dest = resolve_bookmark_dest("#page2", &page_ids);
+    let dest = resolve_bookmark_dest("#page2", &page_ids, &PageNames::default());
     assert!(dest.contains("20 0 R"));
     assert!(dest.contains("/Fit"));
 }
@@ -140,14 +141,14 @@ fn test_resolve_bookmark_dest_page_prefix() {
 #[test]
 fn test_resolve_bookmark_dest_page_underscore() {
     let page_ids = vec![10, 20, 30];
-    let dest = resolve_bookmark_dest("#page_3", &page_ids);
+    let dest = resolve_bookmark_dest("#page_3", &page_ids, &PageNames::default());
     assert!(dest.contains("30 0 R"));
 }
 
 #[test]
 fn test_resolve_bookmark_dest_out_of_range() {
     let page_ids = vec![10];
-    let dest = resolve_bookmark_dest("#page99", &page_ids);
+    let dest = resolve_bookmark_dest("#page99", &page_ids, &PageNames::default());
     // Should fall through to bare number parse or be empty
     assert!(!dest.contains("10 0 R"));
 }
@@ -155,7 +156,7 @@ fn test_resolve_bookmark_dest_out_of_range() {
 #[test]
 fn test_resolve_bookmark_dest_external_url() {
     let page_ids = vec![10];
-    let dest = resolve_bookmark_dest("http://example.com", &page_ids);
+    let dest = resolve_bookmark_dest("http://example.com", &page_ids, &PageNames::default());
     assert!(dest.contains("/S /URI"));
     assert!(dest.contains("http://example.com"));
 }
@@ -163,7 +164,7 @@ fn test_resolve_bookmark_dest_external_url() {
 #[test]
 fn test_resolve_bookmark_dest_empty_url() {
     let page_ids = vec![10];
-    let dest = resolve_bookmark_dest("", &page_ids);
+    let dest = resolve_bookmark_dest("", &page_ids, &PageNames::default());
     assert!(dest.is_empty());
 }
 
@@ -802,11 +803,11 @@ fn pdf_without_bookmarks_has_no_outlines() {
 fn resolve_bookmark_dest_page_anchor() {
     let page_ids = [10usize, 20, 30];
     // #page_1 is 1-based → index 0 → page_ids[0] = 10
-    let dest = resolve_bookmark_dest("#page_1", &page_ids);
+    let dest = resolve_bookmark_dest("#page_1", &page_ids, &PageNames::default());
     assert!(dest.contains("/Dest"), "must produce /Dest: {dest}");
     assert!(dest.contains("10 0 R"), "must reference page id 10: {dest}");
     // #page_2 → index 1 → page_ids[1] = 20
-    let dest2 = resolve_bookmark_dest("#page_2", &page_ids);
+    let dest2 = resolve_bookmark_dest("#page_2", &page_ids, &PageNames::default());
     assert!(
         dest2.contains("20 0 R"),
         "must reference page id 20: {dest2}"
@@ -816,7 +817,7 @@ fn resolve_bookmark_dest_page_anchor() {
 /// `resolve_bookmark_dest` falls back to /A /URI for external URLs.
 #[test]
 fn resolve_bookmark_dest_external_url() {
-    let dest = resolve_bookmark_dest("https://example.com", &[10, 20]);
+    let dest = resolve_bookmark_dest("https://example.com", &[10, 20], &PageNames::default());
     assert!(
         dest.contains("/URI"),
         "external URL must produce URI action: {dest}"
@@ -826,7 +827,7 @@ fn resolve_bookmark_dest_external_url() {
 /// `resolve_bookmark_dest` returns empty string for empty URL.
 #[test]
 fn resolve_bookmark_dest_empty_url() {
-    let dest = resolve_bookmark_dest("", &[10]);
+    let dest = resolve_bookmark_dest("", &[10], &PageNames::default());
     assert!(dest.is_empty(), "empty URL must produce empty dest: {dest}");
 }
 
@@ -1195,7 +1196,7 @@ fn build_outline_with_nested_children_sets_first_last_count() {
     let page_ids = [10usize, 20, 30];
     let mut pdf = Vec::new();
     let mut w = PdfWriter::new(&mut pdf).unwrap();
-    let outline_id = build_outline(&mut w, &bookmarks, &page_ids).unwrap();
+    let outline_id = build_outline(&mut w, &bookmarks, &page_ids, &PageNames::default()).unwrap();
     assert!(
         outline_id.is_some(),
         "nested bookmarks must produce an outline"
@@ -1335,4 +1336,26 @@ fn djvu_to_pdf_zero_dim_page_emits_blank_page_object() {
         s.contains("/Type /Page"),
         "PDF must contain at least one Page object"
     );
+}
+
+/// Outline links name pages by their DIRM title: `#1` opens the page titled
+/// `1` (the third), and `#ii` the second, as in djview (#1026).
+#[test]
+fn outline_resolves_links_through_page_titles() {
+    let doc = crate::export_common::titled_book();
+    let pdf = String::from_utf8_lossy(&djvu_to_pdf(&doc).unwrap()).into_owned();
+    let kids = pdf.split("/Kids [").nth(1).unwrap();
+    let kids: Vec<&str> = kids[..kids.find(']').unwrap()]
+        .split(" 0 R")
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect();
+    assert_eq!(kids.len(), 4);
+    let dest = |title: &str| {
+        let item = pdf.split(&format!("/Title ({title})")).nth(1).unwrap();
+        let dest = item.split("/Dest [").nth(1).unwrap();
+        dest.split_whitespace().next().unwrap().to_string()
+    };
+    assert_eq!(dest("Chapter 1"), kids[2]);
+    assert_eq!(dest("Preface"), kids[1]);
 }

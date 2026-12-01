@@ -239,12 +239,13 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     //    #629: each page builds on a cold clone — decode caches drop with it.
     let page_count = doc.page_count();
     let pages: Vec<usize> = (0..page_count).collect();
+    let names = crate::export_common::PageNames::from_document(doc);
     let mut image_names: Vec<String> = Vec::with_capacity(page_count);
     let scratch = ScratchPool::default();
     let run = export_pages(
         &pages,
         observer,
-        |i| scratch.with(|rgba| build_page_artifacts(&doc.page(i)?.clone(), i, opts, rgba)),
+        |i| scratch.with(|rgba| build_page_artifacts(&doc.page(i)?.clone(), i, opts, &names, rgba)),
         |_, art| {
             write_page_artifacts(&mut zip, &art)?;
             image_names.push(art.img_name);
@@ -256,7 +257,7 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     }
 
     // 4. Navigation document
-    let nav_xhtml = build_nav(doc.bookmarks(), page_count);
+    let nav_xhtml = build_nav(doc.bookmarks(), page_count, &names);
     zip.start_file(
         "OEBPS/nav.xhtml",
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
@@ -323,6 +324,7 @@ fn build_page_artifacts(
     page: &DjVuPage,
     index: usize,
     opts: &EpubOptions,
+    names: &crate::export_common::PageNames,
     rgba: &mut Vec<u8>,
 ) -> Result<PageArtifacts, EpubError> {
     // Scale to the requested output DPI. The image comes out in display
@@ -406,6 +408,7 @@ fn build_page_artifacts(
         page_frame(page),
         &text_overlay,
         &hyperlinks,
+        names,
         &reflowable,
     );
     let xhtml_path = format!("OEBPS/pages/page_{page_num:04}.xhtml");
@@ -549,6 +552,7 @@ fn build_page_xhtml(
     frame: PageFrame,
     text_overlay: &[(f32, f32, f32, f32, String)],
     hyperlinks: &[MapArea],
+    names: &crate::export_common::PageNames,
     reflowable: &[String],
 ) -> String {
     let mut html = String::new();
@@ -596,7 +600,7 @@ body { margin: 0; padding: 0; }
 
     for ma in hyperlinks {
         if let Some((x, y, ww, hh)) = map_area_to_css(ma, frame) {
-            let href = resolve_link_href(&ma.url);
+            let href = bookmark_href(&ma.url, names);
             let title = xml_escape(&ma.description);
             html.push_str(&format!(
                 r#"<a class="djvu-link" href="{href}" title="{title}" style="left:{x:.3}%;top:{y:.3}%;width:{ww:.3}%;height:{hh:.3}%;"></a>"#
@@ -637,11 +641,6 @@ fn map_area_to_css(ma: &MapArea, frame: PageFrame) -> Option<(f32, f32, f32, f32
         height: rect.height,
     };
     frame.to_css(&top_left)
-}
-
-/// Resolve a DjVu annotation URL to an EPUB-relative href.
-fn resolve_link_href(url: &str) -> String {
-    bookmark_href(url)
 }
 
 // ── OPF package ──────────────────────────────────────────────────────────────
@@ -765,11 +764,15 @@ fn unix_secs_to_parts(secs: u64) -> (u32, u32, u32, u32, u32, u32) {
 
 // ── Navigation document ───────────────────────────────────────────────────────
 
-fn build_nav(bookmarks: &[DjVuBookmark], page_count: usize) -> String {
+fn build_nav(
+    bookmarks: &[DjVuBookmark],
+    page_count: usize,
+    names: &crate::export_common::PageNames,
+) -> String {
     let toc_items = if bookmarks.is_empty() {
         build_default_nav_items(page_count)
     } else {
-        build_bookmark_nav_items(bookmarks)
+        build_bookmark_nav_items(bookmarks, names)
     };
 
     format!(
@@ -799,15 +802,18 @@ fn build_default_nav_items(page_count: usize) -> String {
     s
 }
 
-fn build_bookmark_nav_items(bookmarks: &[DjVuBookmark]) -> String {
+fn build_bookmark_nav_items(
+    bookmarks: &[DjVuBookmark],
+    names: &crate::export_common::PageNames,
+) -> String {
     let mut s = String::new();
     for bm in bookmarks {
         let title = xml_escape(&bm.title);
-        let href = bookmark_href(&bm.url);
+        let href = bookmark_href(&bm.url, names);
         s.push_str(&format!("    <li><a href=\"{href}\">{title}</a>"));
         if !bm.children.is_empty() {
             s.push_str("\n    <ol>\n");
-            s.push_str(&build_bookmark_nav_items_inner(&bm.children, 2));
+            s.push_str(&build_bookmark_nav_items_inner(&bm.children, 2, names));
             s.push_str("    </ol>");
         }
         s.push_str("</li>\n");
@@ -815,16 +821,24 @@ fn build_bookmark_nav_items(bookmarks: &[DjVuBookmark]) -> String {
     s
 }
 
-fn build_bookmark_nav_items_inner(bookmarks: &[DjVuBookmark], depth: usize) -> String {
+fn build_bookmark_nav_items_inner(
+    bookmarks: &[DjVuBookmark],
+    depth: usize,
+    names: &crate::export_common::PageNames,
+) -> String {
     let indent = "  ".repeat(depth + 1);
     let mut s = String::new();
     for bm in bookmarks {
         let title = xml_escape(&bm.title);
-        let href = bookmark_href(&bm.url);
+        let href = bookmark_href(&bm.url, names);
         s.push_str(&format!("{indent}<li><a href=\"{href}\">{title}</a>"));
         if !bm.children.is_empty() {
             s.push_str(&format!("\n{indent}<ol>\n"));
-            s.push_str(&build_bookmark_nav_items_inner(&bm.children, depth + 1));
+            s.push_str(&build_bookmark_nav_items_inner(
+                &bm.children,
+                depth + 1,
+                names,
+            ));
             s.push_str(&format!("{indent}</ol>"));
         }
         s.push_str("</li>\n");
@@ -833,11 +847,12 @@ fn build_bookmark_nav_items_inner(bookmarks: &[DjVuBookmark], depth: usize) -> S
 }
 
 /// Convert a DjVu bookmark URL to an EPUB relative href.
-/// DjVu bookmarks use `#page=N` (1-based) or bare `#anchor` format.
-fn bookmark_href(url: &str) -> String {
+/// DjVu bookmarks name a page by id, title or number; see
+/// [`PageNames::resolve`](crate::export_common::PageNames::resolve).
+fn bookmark_href(url: &str, names: &crate::export_common::PageNames) -> String {
     // Resolve internal `#page=N` / `#page_N` / `#N` references through the
     // shared bookmark parser the PDF exporter also uses (#364).
-    if let Some(idx) = crate::export_common::bookmark_page_index(url) {
+    if let Some(idx) = names.resolve(url) {
         let page_num = idx + 1;
         return format!("pages/page_{page_num:04}.xhtml");
     }
@@ -871,6 +886,7 @@ const CONTAINER_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export_common::PageNames;
 
     #[derive(Default)]
     struct RecordingObserver {
@@ -951,6 +967,28 @@ mod tests {
         assert!(page_images <= 1, "no additional page may be written");
     }
 
+    /// The EPUB table of contents resolves `#1` and `#ii` through the page
+    /// titles, as the PDF outline does (#1026).
+    #[test]
+    fn nav_resolves_links_through_page_titles() {
+        use std::io::Read as _;
+        let doc = crate::export_common::titled_book();
+        let epub = djvu_to_epub(&doc, &EpubOptions::default()).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(epub)).unwrap();
+        let mut nav = String::new();
+        (archive.by_name("OEBPS/nav.xhtml").unwrap())
+            .read_to_string(&mut nav)
+            .unwrap();
+        assert!(
+            nav.contains(r#"<a href="pages/page_0003.xhtml">Chapter 1</a>"#),
+            "{nav}"
+        );
+        assert!(
+            nav.contains(r#"<a href="pages/page_0002.xhtml">Preface</a>"#),
+            "{nav}"
+        );
+    }
+
     #[test]
     fn epub_default_writer_delegates_to_noop_observer() {
         let doc = load_doc("vega.djvu");
@@ -1003,18 +1041,27 @@ mod tests {
 
     #[test]
     fn bookmark_href_page_number() {
-        assert_eq!(bookmark_href("#page=3"), "pages/page_0003.xhtml");
-        assert_eq!(bookmark_href("#page=1"), "pages/page_0001.xhtml");
+        assert_eq!(
+            bookmark_href("#page=3", &PageNames::default()),
+            "pages/page_0003.xhtml"
+        );
+        assert_eq!(
+            bookmark_href("#page=1", &PageNames::default()),
+            "pages/page_0001.xhtml"
+        );
     }
 
     #[test]
     fn bookmark_href_external() {
-        assert_eq!(bookmark_href("https://example.com"), "https://example.com");
+        assert_eq!(
+            bookmark_href("https://example.com", &PageNames::default()),
+            "https://example.com"
+        );
     }
 
     #[test]
     fn nav_has_toc_for_empty_bookmarks() {
-        let nav = build_nav(&[], 2);
+        let nav = build_nav(&[], 2, &PageNames::default());
         assert!(nav.contains("epub:type=\"toc\""));
         assert!(nav.contains("page_0001.xhtml"));
         assert!(nav.contains("page_0002.xhtml"));
@@ -1112,7 +1159,8 @@ mod tests {
         let doc = load_doc("boy_jb2_rotate90.djvu");
         let page = doc.page(0).unwrap();
         let opts = EpubOptions::default();
-        let art = build_page_artifacts(page, 0, &opts, &mut Vec::new()).unwrap();
+        let art =
+            build_page_artifacts(page, 0, &opts, &PageNames::default(), &mut Vec::new()).unwrap();
         let decoder = png::Decoder::new(std::io::Cursor::new(&art.png_bytes));
         let info = decoder.read_info().unwrap().info().clone();
         let want = crate::render_size::RenderSize::at_dpi(page, opts.dpi as f32).display;
@@ -1125,14 +1173,32 @@ mod tests {
 
     #[test]
     fn build_page_xhtml_omits_reflowable_when_empty() {
-        let html = build_page_xhtml("p_0001.png", 800, 1000, UPRIGHT_800X1000, &[], &[], &[]);
+        let html = build_page_xhtml(
+            "p_0001.png",
+            800,
+            1000,
+            UPRIGHT_800X1000,
+            &[],
+            &[],
+            &PageNames::default(),
+            &[],
+        );
         assert!(!html.contains("djvu-reflowable"));
     }
 
     #[test]
     fn build_page_xhtml_emits_reflowable_paragraphs() {
         let paras = vec!["First paragraph.".to_string(), "Second & last.".to_string()];
-        let html = build_page_xhtml("p_0001.png", 800, 1000, UPRIGHT_800X1000, &[], &[], &paras);
+        let html = build_page_xhtml(
+            "p_0001.png",
+            800,
+            1000,
+            UPRIGHT_800X1000,
+            &[],
+            &[],
+            &PageNames::default(),
+            &paras,
+        );
         assert!(html.contains(r#"<section class="djvu-reflowable">"#));
         assert!(html.contains("<p>First paragraph.</p>"));
         // XML-escapes ampersand
