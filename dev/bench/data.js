@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796168716714,
+  "lastUpdate": 1796170173470,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28360,6 +28360,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 45134000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2e5d520d4192273e69a69357f19ace48d86ab800",
+          "message": "fix(ocr-onnx): keep lines in reading order and size boxes by region area (#1027)\n\n* fix(ocr-onnx): keep lines in reading order and size boxes by region area\n\nBoxes were sorted by their top-left corner, so pieces of one line that\nstarted a few pixels apart interleaved with the next line. The unclip\noffset used the bounding-box area, which overstates a slanted line and\nmade boxes swallow their neighbours.\n\nGroup boxes into lines by vertical centre, left to right within a line,\nand compute the offset from the component's pixel count.\n\nReal scans (#989 set): Latin CER 0.0633 -> 0.0152, Cyrillic 0.0300 -> 0.0293.\n\nRefs #1004\n\n* docs(ocr): record the causes and the new real-scan CER for #1004\n\nRefs #1004\n\n* docs(ocr-onnx): do not link a private item from a public doc comment",
+          "timestamp": "2026-12-02T01:19:42+02:00",
+          "tree_id": "f2f7d91fd0b14c3f1c79377c8109350fc487cff6",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/2e5d520d4192273e69a69357f19ace48d86ab800"
+        },
+        "date": 1796170171002,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 142000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7474000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 46637000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 44977000,
             "range": "± 0",
             "unit": "ns/iter"
           }
