@@ -20,7 +20,7 @@ done
 # Seed corpora — OSS-Fuzz convention: $OUT/<target>_seed_corpus.zip is
 # unpacked into the per-target corpus dir on the first run. We ship the
 # in-tree fuzz/corpus/<target>/ contents which are all small (< 200 KB
-# each, < 1 MB total) and CC0/synthetic.
+# each, < 1 MB total) and CC0, Unlicense or synthetic.
 for target in $TARGETS; do
     if [ -d "fuzz/corpus/$target" ] && [ -n "$(ls -A fuzz/corpus/$target 2>/dev/null)" ]; then
         (cd "fuzz/corpus/$target" && zip -qr "$OUT/${target}_seed_corpus.zip" .)

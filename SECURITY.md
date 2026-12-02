@@ -52,7 +52,8 @@ prefer otherwise.
 The `fuzz/` directory contains libFuzzer targets for the decoders, the encoders,
 the document parser and the metadata/validation paths (one per file in
 `fuzz/fuzz_targets/`). CI (`.github/workflows/fuzz.yml`) runs every target for
-60 seconds on each push to `main` and every Monday.
+60 seconds (`fuzz_iw44` and `fuzz_full` for 240 seconds) on each push to `main`
+and every Monday.
 
 djvu-rs is **not fuzzed on OSS-Fuzz**. An OSS-Fuzz maintainer declined the
 submission ([google/oss-fuzz#15331](https://github.com/google/oss-fuzz/pull/15331))

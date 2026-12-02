@@ -45,8 +45,13 @@ jobs:
         # exceed the replay. Default 60 s. The IW44 corpus replays in about
         # 55-105 s even when minimised: a few inputs near the 64 MP cap carry
         # most of the time (FUZZ_CORPUS_REPLAY_BUDGET in PERF_EXPERIMENTS.md).
+        # fuzz_full renders the pages of each input since #1029, within a
+        # pixel budget. Its minimised corpus (492 inputs) replays in 98 s
+        # here, against 47 s without the renders (FUZZ_FULL_RENDER_REACH).
         include:
           - target: fuzz_iw44
+            seconds: 240
+          - target: fuzz_full
             seconds: 240
 
     steps:

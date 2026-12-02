@@ -96,11 +96,19 @@ Mirrors `fuzz/fuzz_targets/` (`build.sh` copies every target listed here):
 
 `build.sh` zips `fuzz/corpus/<target>/` from the source tree into
 `$OUT/<target>_seed_corpus.zip` for every target that has committed seeds.
-`fuzz_graph` and `fuzz_validate` have none yet. OSS-Fuzz would unpack the zips
-on the first run so coverage-guided fuzzing starts from realistic inputs
-(malformed headers, truncated chunks, codec edge cases).
+OSS-Fuzz would unpack the zips on the first run so coverage-guided fuzzing
+starts from realistic inputs (malformed headers, truncated chunks, codec edge
+cases).
+
+A target that takes a whole document needs real documents among its seeds.
+`fuzz_graph` accepts only a bundled `FORM:DJVM` whose directory is
+BZZ-compressed, and `fuzz_validate` compares documents only when they parse.
+A short run from an empty corpus does not produce either, and months of cached
+CI runs produced only documents of at most 329 bytes (#1029). `fuzz_full`
+needs small pages too: it renders each page, and the decoders work at the
+native page size.
 
 To extend a corpus, drop minimised reproducers into the relevant
 `fuzz/corpus/<target>/` directory and commit them. Keep individual files
-small (≤ 200 KB) and prefer synthetic / CC0-licensed inputs. `fuzz/corpus/`
+small (≤ 200 KB) and prefer synthetic, CC0 or Unlicense inputs. `fuzz/corpus/`
 is in `.gitignore`: add a new seed with `git add -f`.
