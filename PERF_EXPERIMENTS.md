@@ -17843,3 +17843,102 @@ repository; the entry in `docs/ocr-model-metrics.md` records its hashes.
 **Not done.** A measurement of line detection and line order on dense Latin
 pages. A test of the separate Latin recognition model, which the manifest
 pins and the pipeline does not use.
+
+### FUZZ_FULL_RENDER_REACH: `fuzz_full` never rendered a page, `fuzz_graph` and `fuzz_validate` had no seeds — **Diagnostic, harness fixed** (2026-12-02)
+
+**Issue.** #1029, found by the coverage report of the ClusterFuzzLite trial
+(#998): `src/djvu_render/composite.rs`, `sampling.rs`, `layers.rs` and
+`pipeline.rs` had 0 covered lines. `fuzz_full` called `render_pixmap` with
+`RenderOptions::default()`, which is 0 x 0, and the renderer returned
+`InvalidDimensions` before it decoded anything. The call was like this
+since 2026-04-05.
+
+**Approach.** `fuzz_full` takes the render size from the page: the native
+size when the page fits in 256 px, else the page scaled down to fit. A pixel
+budget bounds the pages one input renders. All runs: `cargo +nightly fuzz
+run`, ASan, Apple M1 Max, `-timeout=60`, started from the committed seeds.
+
+**Findings.** 60 s runs of `fuzz_full`:
+
+| variant | runs | coverage (edges) |
+|---|---:|---:|
+| before: 0 x 0 render, 14 seeds | 3 237 | 1 342 |
+| every page rendered, 14 seeds | 180 (in 96 s) | 3 902 |
+| budget 17 MP, 24 seeds | 1 128 | 5 498 |
+
+Without a budget the slowest input took 5 s: `seed_color` has twelve 8.4 MP
+pages, and the decoders work at the native size whatever the output size
+is. The ten new seeds are test fixtures with pages of 4 to 256 px (and one
+of 1728 x 2376). One run of a small one takes 2 to 240 ms, against 1.2 s
+for `seed_color`.
+
+The budget sets the replay time of the corpus. A corpus grown in 10
+minutes and minimised (588 inputs) replays in:
+
+| budget, native pixels per input | replay | inputs of 1 s or more |
+|---|---:|---:|
+| 0 (no render) | 3.4 s | 0 |
+| 1.1 MP | 41 s | 6 |
+| 4.5 MP | 65 s | 21 |
+| 8.5 MP (one Letter page at 300 dpi) | 80 s | 19 |
+| 17 MP | 118 s | 38 |
+
+With the 8.5 MP budget a 10 minute run made 17 320 runs (28 per second)
+and found no crash. `cargo fuzz coverage` on the minimised corpus:
+`composite.rs` 358 of 993 lines, `layers.rs` 207 of 373, `pipeline.rs` 89
+of 201, `sampling.rs` 115 of 346.
+
+Two more targets had no committed seeds. `ComponentGraph::parse` takes
+only a bundled `FORM:DJVM`, whose directory is BZZ-compressed;
+`semantic_diff` needs two documents that parse. A 60 s run from an empty
+corpus does not produce such a document:
+
+| target | empty corpus: runs / edges | with seeds: runs / edges |
+|---|---:|---:|
+| `fuzz_graph` (4 seeds) | 239 235 / 96 | 76 724 / 1 234 |
+| `fuzz_validate` (7 seeds) | 167 283 / 641 | 1 743 / 3 817 |
+
+The corpora cached by CI are further along than an empty one: months of
+runs did build documents that both targets accept, all of them tiny (the
+largest input is 244 bytes for `fuzz_graph` and 329 bytes for
+`fuzz_validate`). The same cached corpora on `ubuntu-latest`, before (push
+to `main`, run 46768689484) and after (this branch with `minimise`, run
+46797373141):
+
+| target | before: runs / edges / corpus | after: runs / edges / corpus |
+|---|---:|---:|
+| `fuzz_full` | 1 376 / 1 806 / 486 | 3 678 / 5 703 / 556 |
+| `fuzz_graph` | 224 620 / 1 053 / 396 | 166 047 / 1 223 / 402 |
+| `fuzz_validate` | 14 821 / 1 815 / 351 | 11 946 / 4 104 / 492 |
+
+`fuzz_graph` was saturated before: 224 620 runs added no input. The seeds
+add 131 edges at the replay and the run adds 39 more. On CI `fuzz_full`
+replays its 492 inputs in 98 s (47 s for 508 inputs before) and then makes
+2 828 runs in the 143 s that remain. Minimising takes 100 s.
+
+**Decision.** `fuzz_full` renders within an 8.5 MP budget per input. It
+gets 10 more seeds, `fuzz_graph` 4 and `fuzz_validate` 7, all copies of
+files in `tests/fixtures/`, `tests/corpus/` and
+`references/djvujs/library/assets/`. `fuzz_full` gets a 240 s budget in
+`.github/workflows/fuzz.yml`, the same as `fuzz_iw44`.
+
+**Reason.** One real page per input keeps the scaled path and the large
+masks in reach; a second page adds 38 s of replay for the same code. The
+small seeds keep most runs cheap. The 240 s budget follows
+FUZZ_CORPUS_REPLAY_BUDGET: the replay must leave time for mutation, and the
+runner is about 3 times slower than the M1. The CI run confirms it: with
+60 s the run would end inside the 98 s replay.
+
+**Limits.** One CI run per state. The edge counts of different builds
+(macOS and Linux) do not compare exactly. In a libFuzzer process the
+second and later runs of one input take about 80 ms for a small page, the
+first one 12 ms; a native release build takes 0.8 ms each time. The cause
+was not found.
+
+**Not done.** Render options other than the size. A coverage job in CI.
+`fuzz_graph` mutates the directory only through its BZZ compression. A
+target that builds the graph from structured input would reach the cycle
+and depth guards more directly; their coverage was not checked. `fuzz_iw44`
+calls only
+`decode_chunk`; the inverse transform on hostile input is reached through
+`fuzz_full` alone.
