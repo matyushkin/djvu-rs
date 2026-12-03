@@ -90,6 +90,7 @@ Mirrors `fuzz/fuzz_targets/` (`build.sh` copies every target listed here):
 | `fuzz_g4`         | G4 (T.6) encoder, round-trip                |
 | `fuzz_metadata`   | TXTz / NAVM / ANTz encode → decode          |
 | `fuzz_graph`      | component graph (DIRM / INCL) traversal     |
+| `fuzz_graph_structured` | component graph built from a described shape (cycles, duplicate ids) |
 | `fuzz_validate`   | validator and semantic diff                 |
 
 ## Seed corpora

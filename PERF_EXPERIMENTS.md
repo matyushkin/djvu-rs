@@ -17942,3 +17942,47 @@ and depth guards more directly; their coverage was not checked. `fuzz_iw44`
 calls only
 `decode_chunk`; the inverse transform on hostile input is reached through
 `fuzz_full` alone.
+
+### FUZZ_GRAPH_STRUCTURED: byte mutation never built a cycle or a two-step INCL chain — **Diagnostic, target added** (2026-12-03)
+
+**Issue.** #1031, the open point of FUZZ_FULL_RENDER_REACH: does
+`fuzz_graph` reach the cycle check of `src/component_graph.rs`?
+
+**Approach.** `cargo +nightly fuzz run` and `cargo fuzz coverage`, ASan,
+Apple M1 Max. `fuzz_graph` ran 5 minutes from its committed seeds. The new
+target `fuzz_graph_structured` ran 10 minutes from an empty corpus.
+
+**Findings.**
+
+| target | runs | `component_graph.rs` lines covered |
+|---|---:|---:|
+| `fuzz_graph`, 5 minutes | 235 473 | 214 of 274 (78 %) |
+| `fuzz_graph_structured`, 10 minutes | 2 204 017 | 244 of 274 (89 %) |
+
+`fuzz_graph` did not cover the cycle branch of `cycles()`, the descent to
+an unseen node (the search never went deeper than one step), the
+`DuplicateIdentity` issue and the thumbnail and annotation kinds. The DIRM
+directory is BZZ-compressed, so a byte mutation almost never gives a
+meaningful INCL relation. In real documents a dictionary stands before the
+pages that include it, so the search finds every target complete.
+
+`fuzz_graph_structured` reads up to 16 components from the input (DIRM
+type, FORM type, a marker chunk, an id that may repeat, up to 4 INCL
+targets that may be missing), writes a bundled `FORM:DJVM` and compares
+the reported issues with the description: duplicate identity, missing
+target, and cycle (checked by removing nodes without incoming edges). It
+covers all four regions. No run failed.
+
+The 30 lines that stay uncovered are the parse errors, which `fuzz_graph`
+covers, and the limit branches.
+
+**Decision.** Keep both targets. `fuzz_graph_structured` runs in the Fuzz
+workflow with the default 60 s.
+
+**Reason.** `fuzz_graph` tests the parser on malformed containers. The
+structured target tests the traversals and has an oracle; a panic-only
+target cannot see a missed cycle.
+
+**Not done.** The limit branches. `MAX_GRAPH_VISITS` (1 000 000) needs an
+input of several megabytes. `MAX_GRAPH_DEPTH` (65 536) is larger than the
+largest DIRM count (65 535), so the depth checks cannot fire.
