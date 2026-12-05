@@ -1,0 +1,23 @@
+# zizmor configuration (#1033). Every entry says why the finding is accepted.
+# A new finding fails the zizmor job of audit.yml.
+rules:
+  cache-poisoning:
+    ignore:
+      # These workflows publish benchmark numbers to gh-pages, not code that
+      # anyone installs. A poisoned cache could skew a chart, nothing more,
+      # and without the Rust cache each run rebuilds all dependencies.
+      # The release workflows use no cache (#1033).
+      - bench.yml
+      - bench-dashboard.yml
+  adhoc-packages:
+    ignore:
+      # Playwright drives a browser for the smoke test only. Its version is
+      # pinned on the command line, and nothing it installs is published.
+      - viewer.yml
+      - publish-packages.yml
+  use-trusted-publishing:
+    ignore:
+      # cargo publish still uses a crates.io token. Trusted publishing needs
+      # a setting on crates.io by the owner: a separate decision (#1033).
+      - publish.yml
+      - release-please.yml

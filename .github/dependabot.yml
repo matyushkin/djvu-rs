@@ -12,6 +12,11 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Wait a week after a release before proposing it: a compromised
+    # release is usually found and yanked within days (zizmor
+    # dependabot-cooldown).
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       cargo:
@@ -39,6 +44,11 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Wait a week after a release before proposing it: a compromised
+    # release is usually found and yanked within days (zizmor
+    # dependabot-cooldown).
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
