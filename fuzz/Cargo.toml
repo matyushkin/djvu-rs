@@ -81,3 +81,9 @@ name = "fuzz_validate"
 path = "fuzz_targets/fuzz_validate.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_graph_structured"
+path = "fuzz_targets/fuzz_graph_structured.rs"
+test = false
+doc = false
