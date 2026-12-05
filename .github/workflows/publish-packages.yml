@@ -95,6 +95,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ steps.ref.outputs.ref }}
 
       - name: Check package versions
@@ -102,10 +103,12 @@ jobs:
 
       - name: Read crate version
         id: ver
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Packaging version $VERSION (ref ${{ steps.ref.outputs.ref }})"
+          echo "Packaging version $VERSION (ref $REF)"
 
   python-sdist:
     name: Python sdist
@@ -115,16 +118,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.ref }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-10-16
         with:
           toolchain: stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: py-sdist
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -225,9 +225,10 @@ jobs:
       - name: Decide whether to run
         id: gate
         shell: bash
+        env:
+          full: ${{ needs.resolve.outputs.full_matrix }}
+          when: ${{ matrix.when }}
         run: |
-          full="${{ needs.resolve.outputs.full_matrix }}"
-          when="${{ matrix.when }}"
           if [ "$when" = "always" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ "$full" = "true" ] && [ "$when" = "release" ]; then
@@ -241,6 +242,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.gate.outputs.run == 'true'
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.ref }}
 
       - name: Install Rust stable
@@ -302,7 +304,6 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           args: --release --manifest-path djvu-py/Cargo.toml --out dist --find-interpreter
-          sccache: 'true'
 
       # maturin silently skips a missing `license-files` entry, so check.
       - name: Verify license files in wheels
@@ -343,6 +344,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.ref }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -358,6 +360,8 @@ jobs:
 
       - name: Install wheel in clean prefix
         shell: bash
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
           python -m venv /tmp/djvu-wheel-venv
@@ -367,11 +371,11 @@ jobs:
           # wheels, so "first .whl by name" is not installable here.
           ls wheelhouse
           /tmp/djvu-wheel-venv/bin/pip install --no-index --find-links wheelhouse \
-            "djvu-rs==${{ needs.resolve.outputs.version }}"
+            "djvu-rs==$VERSION"
           cd /tmp
           /tmp/djvu-wheel-venv/bin/python "$GITHUB_WORKSPACE/scripts/smoke_python_wheel.py" \
             --fixture "$GITHUB_WORKSPACE/tests/fixtures/boy.djvu" \
-            --expect-version "${{ needs.resolve.outputs.version }}" \
+            --expect-version "$VERSION" \
             --repo-root "$GITHUB_WORKSPACE"
 
   npm-package:
@@ -382,6 +386,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.ref }}
 
       - name: Install Rust stable
@@ -390,12 +395,9 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: npm-wasm
-
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: '22'
 
       - name: Install wasm-pack
@@ -446,10 +448,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.ref }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: '22'
 
       - name: Download npm artifacts
@@ -459,13 +463,15 @@ jobs:
           path: .
 
       - name: Node + bundler smoke from tarball
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
           TGZ=$(ls npm-dist/*.tgz | head -1)
           node scripts/smoke_npm_package.mjs \
             --package "$TGZ" \
             --fixture tests/fixtures/boy.djvu \
-            --expect-version "${{ needs.resolve.outputs.version }}" \
+            --expect-version "$VERSION" \
             --bundler
 
       - name: Install Playwright Chromium
@@ -497,6 +503,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.ref }}
 
       - name: Download all package artifacts
@@ -543,9 +550,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require complete package set
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
-          echo "version=${{ needs.resolve.outputs.version }}"
+          echo "version=$VERSION"
           echo "All packaging jobs succeeded — set is complete."
 
   publish-pypi:
@@ -586,6 +595,7 @@ jobs:
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'

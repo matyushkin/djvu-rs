@@ -59,8 +59,10 @@ jobs:
       contents: read
       pull-requests: read  # dorny/paths-filter lists the PR's files via the API
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -89,13 +91,17 @@ jobs:
       pull-requests: write  # needed to post the comparison comment
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-10-16
+        with:
+          toolchain: stable
 
       - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench-ubuntu
 
@@ -118,7 +124,7 @@ jobs:
       # ── Download baseline from last successful main-branch run (PR only) ────
       - name: Download baseline
         if: github.event_name == 'pull_request'
-        uses: dawidd6/action-download-artifact@v28
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           name: bench-baseline
           branch: main
@@ -352,7 +358,7 @@ jobs:
 
       - name: Post benchmark comment
         if: github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         with:
           header: bench
           path: bench_comment.md
@@ -379,11 +385,14 @@ jobs:
           needs.detect.outputs.code == 'true' &&
           (steps.compare.outputs.compare_exit != '0' ||
            steps.compare.outputs.drift_suspect == 'true')
+        # Step outputs reach the script through env, never interpolated into it.
+        env:
+          compare_exit: ${{ steps.compare.outputs.compare_exit }}
+          samerunner_exit: ${{ steps.samerunner.outputs.samerunner_exit }}
+          recheck_exit: ${{ steps.recheck.outputs.recheck_exit }}
+          drift_suspect: ${{ steps.compare.outputs.drift_suspect }}
         run: |
-          compare_exit="${{ steps.compare.outputs.compare_exit }}"
-          samerunner_exit="${{ steps.samerunner.outputs.samerunner_exit }}"
-          recheck_exit="${{ steps.recheck.outputs.recheck_exit }}"
-          if [ "${{ steps.compare.outputs.drift_suspect }}" = "true" ]; then
+          if [ "$drift_suspect" = "true" ]; then
             case "$samerunner_exit" in
               0)
                 echo "Artifact baseline drifted; the same-runner full comparison against the merge base found no regressions."
@@ -415,7 +424,7 @@ jobs:
         if: >
           github.event_name == 'push' &&
           (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-baseline
           # Overwrite the previous baseline so PRs always compare against HEAD of main.
@@ -426,7 +435,7 @@ jobs:
       # ── Always archive full results ──────────────────────────────────────────
       - name: Upload full results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-results-${{ github.sha }}
           path: |
@@ -476,13 +485,17 @@ jobs:
       pull-requests: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-10-16
+        with:
+          toolchain: stable
 
       - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench-ubuntu-x86-64-v3
 
@@ -616,7 +629,7 @@ jobs:
 
       - name: Post AVX2 validation comment
         if: github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         with:
           header: bench-x86-64-v3
           path: bench_v3_comment.md
@@ -624,7 +637,7 @@ jobs:
 
       - name: Upload AVX2 validation artifacts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-x86-64-v3-${{ github.sha }}
           path: |
@@ -644,13 +657,17 @@ jobs:
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-10-16
+        with:
+          toolchain: stable
 
       - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench-macos
 
@@ -686,7 +703,7 @@ jobs:
 
       - name: Upload full results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-results-macos-${{ github.sha }}
           path: |
@@ -705,9 +722,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-10-16
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: callgrind-x86-bisect
       - name: Install Valgrind
@@ -716,7 +737,7 @@ jobs:
         run: bash scripts/x86_feature_callgrind.sh
       - name: Upload bisect results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: x86-feature-bisect-${{ github.sha }}
           path: target/x86-feature-bisect/
@@ -729,9 +750,13 @@ jobs:
     # Diagnostic while #557 calibrates same-code variance and baseline policy.
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-10-16
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: callgrind-ubuntu
       - name: Install Valgrind
@@ -745,7 +770,7 @@ jobs:
           done
       - name: Upload Callgrind results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: callgrind-${{ github.sha }}
           path: target/callgrind.*

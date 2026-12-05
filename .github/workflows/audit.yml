@@ -8,8 +8,10 @@ name: Security audit
 #   Monday and turns the run red.
 # - `zizmor`: static analysis of the workflow files themselves (template
 #   injection, over-broad tokens, unpinned actions). Findings go to the
-#   repository's code-scanning alerts (Security tab) instead of failing the
-#   run, so the existing backlog does not block anything.
+#   repository's code-scanning alerts (Security tab), and since #1033 any
+#   finding also turns the run red. Accepted findings are listed, each with
+#   its reason, in `.github/zizmor.yml`. The job also runs on pull requests
+#   that change a workflow, so a new finding shows up before the merge.
 
 on:
   schedule:
@@ -19,6 +21,12 @@ on:
     paths:
       - '.github/workflows/**'
       - '.github/dependabot.yml'
+      - '.github/zizmor.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+      - '.github/zizmor.yml'
   workflow_dispatch:
 
 permissions:
@@ -27,7 +35,7 @@ permissions:
 jobs:
   advisories:
     name: RustSec advisories
-    if: github.event_name != 'push'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -60,5 +68,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run zizmor
+      # The SARIF upload needs `security-events: write`, which a pull request
+      # from Dependabot or a fork does not get. On pull requests the check
+      # step below reports the findings instead.
+      - name: Report zizmor findings to code scanning
+        if: github.event_name != 'pull_request'
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+
+      # In SARIF mode zizmor always exits 0. This second pass prints the
+      # findings as annotations and fails the job on any of them.
+      - name: Fail on zizmor findings
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
