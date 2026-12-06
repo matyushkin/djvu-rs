@@ -11,16 +11,14 @@ use crate::{
     iff::{IffError, parse_form, parse_form_body},
 };
 
-/// Maximum graph depth retained by the iterative traversals.
-///
-/// A DIRM count is a `u16`, so this is larger than every possible simple path
-/// in one document while still providing an explicit stack bound.
-const MAX_GRAPH_DEPTH: usize = u16::MAX as usize + 1;
-
 /// Maximum nodes and edges examined by one graph traversal.
 ///
 /// Parsing rejects inputs with more INCL edges than this; the same cap keeps
 /// every public traversal and cycle check bounded even for adversarial input.
+///
+/// The traversal stacks need no depth cap of their own: each walk pushes a
+/// node at most once, so a stack never holds more entries than the graph has
+/// nodes, and a DIRM count is a `u16`.
 const MAX_GRAPH_VISITS: usize = 1_000_000;
 
 /// Classification of a document component node.
@@ -111,7 +109,7 @@ pub enum GraphIssue {
         /// Component identities forming the directed cycle.
         path: Vec<String>,
     },
-    /// The cycle check stopped at its visit or depth bound, so cycles beyond
+    /// The cycle check stopped at its visit bound, so cycles beyond
     /// that point were not looked for.
     LimitExceeded,
 }
@@ -355,19 +353,16 @@ impl ComponentGraph {
         for root in roots.into_iter().rev() {
             if !seen[root] {
                 seen[root] = true;
-                stack.push((root, 0usize));
+                stack.push(root);
             }
         }
 
         let mut visits = 0usize;
-        while let Some((index, depth)) = stack.pop() {
+        while let Some(index) = stack.pop() {
             if !consume_visit(&mut visits) {
                 break;
             }
             closure.push(index);
-            if depth == MAX_GRAPH_DEPTH {
-                continue;
-            }
 
             for &target in self.nodes[index].includes.iter().rev() {
                 if !consume_visit(&mut visits) {
@@ -375,7 +370,7 @@ impl ComponentGraph {
                 }
                 if !seen[target] {
                     seen[target] = true;
-                    stack.push((target, depth + 1));
+                    stack.push(target);
                 }
             }
         }
@@ -418,10 +413,6 @@ impl ComponentGraph {
 
                 match colors[target] {
                     UNSEEN => {
-                        if stack.len() == MAX_GRAPH_DEPTH {
-                            errors.push(GraphIssue::LimitExceeded);
-                            return errors;
-                        }
                         colors[target] = ACTIVE;
                         stack.push((target, 0));
                     }
