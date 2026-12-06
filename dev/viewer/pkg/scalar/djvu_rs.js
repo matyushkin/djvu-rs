@@ -46,6 +46,14 @@ export class WasmDocument {
         return WasmDocument.__wrap(ret[0]);
     }
     /**
+     * Total number of pages in the document.
+     * @returns {number}
+     */
+    page_count() {
+        const ret = wasm.wasmdocument_page_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * Return a handle to page `index` (0-based).
      *
      * Throws if `index >= page_count()`.
@@ -58,14 +66,6 @@ export class WasmDocument {
             throw takeFromExternrefTable0(ret[1]);
         }
         return WasmPage.__wrap(ret[0]);
-    }
-    /**
-     * Total number of pages in the document.
-     * @returns {number}
-     */
-    page_count() {
-        const ret = wasm.wasmdocument_page_count(this.__wbg_ptr);
-        return ret >>> 0;
     }
     /**
      * Render a contiguous batch of pages at `target_dpi`, returning one
@@ -141,6 +141,14 @@ export class WasmLazyDocument {
         return ret;
     }
     /**
+     * Number of pages in the index.
+     * @returns {number}
+     */
+    page_count() {
+        const ret = wasm.wasmlazydocument_page_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * Fetch (or reuse) page `index` and return a handle with the tile
      * and text methods.
      * @param {number} index
@@ -149,14 +157,6 @@ export class WasmLazyDocument {
     page(index) {
         const ret = wasm.wasmlazydocument_page(this.__wbg_ptr, index);
         return ret;
-    }
-    /**
-     * Number of pages in the index.
-     * @returns {number}
-     */
-    page_count() {
-        const ret = wasm.wasmlazydocument_page_count(this.__wbg_ptr);
-        return ret >>> 0;
     }
     /**
      * Fetch (or reuse) page `index` and return `[width_px, height_px, dpi]`
