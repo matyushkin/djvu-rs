@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796569458208,
+  "lastUpdate": 1796588708364,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28456,6 +28456,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 45566000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e640926c4f0074dbdef830ab186775f4d26d99a1",
+          "message": "refactor(graph): drop the unreachable graph depth cap (#1039)\n\nMAX_GRAPH_DEPTH was u16::MAX + 1. Both walks push a node at most once,\nso a stack never holds more entries than the graph has nodes, and a\nDIRM count is a u16. The two depth checks could never fire. Remove the\nconstant and the checks, and say in the MAX_GRAPH_VISITS comment why\nthe stacks stay bounded. Behavior does not change: LimitExceeded still\ncomes from the visit cap.",
+          "timestamp": "2026-12-06T22:04:12+02:00",
+          "tree_id": "a3b6b0b6830b86e061896c811a012d3206c46532",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/e640926c4f0074dbdef830ab186775f4d26d99a1"
+        },
+        "date": 1796588706202,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 81000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 4745000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 31538000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 30327000,
             "range": "± 0",
             "unit": "ns/iter"
           }
