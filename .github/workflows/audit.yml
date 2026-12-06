@@ -71,9 +71,15 @@ jobs:
       # The SARIF upload needs `security-events: write`, which a pull request
       # from Dependabot or a fork does not get. On pull requests the check
       # step below reports the findings instead.
+      # Both steps pin the zizmor release. The action's default is the latest
+      # one, and a new release with new rules could turn the job red with no
+      # change on our side. Dependabot does not bump this input: raise it by
+      # hand and clear the new findings in the same PR.
       - name: Report zizmor findings to code scanning
         if: github.event_name != 'pull_request'
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
 
       # In SARIF mode zizmor always exits 0. This second pass prints the
       # findings as annotations and fails the job on any of them.
@@ -82,3 +88,4 @@ jobs:
         with:
           advanced-security: false
           annotations: true
+          version: 1.33.1
