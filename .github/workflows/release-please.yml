@@ -83,6 +83,9 @@ jobs:
     if: ${{ needs.release-please.outputs.release_created }}
     runs-on: ubuntu-latest
     environment: crates-io
+    permissions:
+      contents: read
+      id-token: write  # trusted publishing to crates.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,9 +96,17 @@ jobs:
         with:
           toolchain: stable
 
+      # Trusted publishing: crates.io trusts this workflow, in the crates-io
+      # environment, for each of the eight crates. The action trades the job's
+      # OIDC token for a short-lived crates.io token and revokes it when the
+      # job ends. No long-lived CARGO_REGISTRY_TOKEN secret is used.
+      - name: Get a crates.io token
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
       - name: Publish crates to crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
         run: |
           set -euo pipefail
 
