@@ -15,9 +15,3 @@ rules:
       # pinned on the command line, and nothing it installs is published.
       - viewer.yml
       - publish-packages.yml
-  use-trusted-publishing:
-    ignore:
-      # cargo publish still uses a crates.io token. Trusted publishing needs
-      # a setting on crates.io by the owner: a separate decision (#1033).
-      - publish.yml
-      - release-please.yml
