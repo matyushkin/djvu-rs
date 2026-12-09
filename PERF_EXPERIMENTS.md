@@ -18019,8 +18019,10 @@ Replay took 109–223 s overall. Even the runs with 1 039 and 1 040 files took
 All eight runs passed. A replay that exceeds the budget still passes and
 leaves no time to fuzz.
 
-**Decision.** Open.
+**Decision.** Kept: the `fuzz_full` budget goes from 240 s to 420 s.
 
 **Reason.** Replay still fits within 240 s, but the weekly minimisation left
-only 39 s for fuzzing. Two options remain under review: raise the
-`fuzz_full` budget or replay a sample of the corpus.
+only 39 s for fuzzing. With 420 s, the worst replay seen (223 s) leaves about
+200 s to fuzz. Replaying only a sample of the corpus was rejected: it would
+skip old inputs. Fuzz runs only on `main`, so PR checks do not slow down.
+The job timeout (20 min) still covers the build and the longer run.

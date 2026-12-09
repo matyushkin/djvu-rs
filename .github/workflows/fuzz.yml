@@ -49,11 +49,14 @@ jobs:
         # fuzz_full renders the pages of each input since #1029, within a
         # pixel budget. Its minimised corpus (492 inputs) replays in 98 s
         # here, against 47 s without the renders (FUZZ_FULL_RENDER_REACH).
+        # The corpus now grows faster than the weekly cmin shrinks it: replay
+        # took 109-223 s for 650-1074 inputs, so fuzz_full gets 420 s
+        # (FUZZ_FULL_REPLAY_CHECK).
         include:
           - target: fuzz_iw44
             seconds: 240
           - target: fuzz_full
-            seconds: 240
+            seconds: 420
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
