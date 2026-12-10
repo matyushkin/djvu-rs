@@ -17986,3 +17986,43 @@ target cannot see a missed cycle.
 **Not done.** The limit branches. `MAX_GRAPH_VISITS` (1 000 000) needs an
 input of several megabytes. `MAX_GRAPH_DEPTH` (65 536) is larger than the
 largest DIRM count (65 535), so the depth checks cannot fire.
+
+### FUZZ_FULL_REPLAY_CHECK
+
+**Issue.** Since #1029, `fuzz_full` renders pages. Its CI budget in
+`.github/workflows/fuzz.yml` is 240 s. A week later, how much of that
+budget does cached corpus replay use on `main`?
+
+**Approach.** We measured the time from libFuzzer's `INFO: seed corpus: files: N`
+line to its `INITED` line in the `Fuzz (fuzz_full)` job logs for runs on
+`main` from 2026-12-05 to 2026-12-07. Each run had 240 s minus replay time
+left for fuzzing.
+
+**Numbers.**
+
+| Run date (UTC) | Event | Corpus files | Replay (s) | Fuzzing left (s) |
+|---|---|---:|---:|---:|
+| 2026-12-05 13:45 | push | 650 | 125 | 115 |
+| 2026-12-05 18:20 | push | 716 | 124 | 116 |
+| 2026-12-05 21:17 | push | 799 | 109 | 131 |
+| 2026-12-06 14:41 | push | 978 | 166 | 74 |
+| 2026-12-06 19:20 | push | 1039 | 223 | 17 |
+| 2026-12-06 20:12 | push | 1040 | 174 | 66 |
+| 2026-12-07 11:52 | push | 1074 | 129 | 111 |
+| 2026-12-07 13:03 | schedule (after `cargo fuzz cmin`) | 937 | 201 | 39 |
+
+**Findings.** The corpus grows by about 100 files a day. Weekly minimisation
+cut it by only 20 %, from 1 174 files to 937. Page rendering adds coverage,
+so the corpus stayed above the roughly 490 files of the last minimised run.
+Replay took 109–223 s overall. Even the runs with 1 039 and 1 040 files took
+223 s and 174 s respectively. Runner load matters as much as corpus size.
+All eight runs passed. A replay that exceeds the budget still passes and
+leaves no time to fuzz.
+
+**Decision.** Kept: the `fuzz_full` budget goes from 240 s to 420 s.
+
+**Reason.** Replay still fits within 240 s, but the weekly minimisation left
+only 39 s for fuzzing. With 420 s, the worst replay seen (223 s) leaves about
+200 s to fuzz. Replaying only a sample of the corpus was rejected: it would
+skip old inputs. Fuzz runs only on `main`, so PR checks do not slow down.
+The job timeout (20 min) still covers the build and the longer run.
