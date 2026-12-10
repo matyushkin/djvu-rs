@@ -6,7 +6,7 @@
 //! All algorithms are written from the public DjVu spec with no GPL code.
 //!
 //! `unsafe` code is denied by default (`#![deny(unsafe_code)]`). It is allowed
-//! only in a few audited places, each marked `#[allow(unsafe_code)]`:
+//! only in a few places, each marked `#[allow(unsafe_code)]`:
 //! SIMD kernels and unchecked inner loops in the IW44 wavelet/colour code, the
 //! JB2 direct-bitmap encoder and the RGB-to-RGBA render helper; the optional
 //! `mmap` file mapping; the `wasm` zero-copy pixel view; and the optional `ffi`

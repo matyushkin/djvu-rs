@@ -27,7 +27,7 @@ djvu-rs is a parser for an untrusted binary format. The following are in scope:
 
 - Panics or aborts when parsing malformed DjVu input
 - Out-of-bounds memory access (`unsafe` is denied by default. It is allowed
-  only in audited places: SIMD kernels and unchecked inner loops, `mmap`,
+  only in marked places: SIMD kernels and unchecked inner loops, `mmap`,
   `wasm` and `ffi`. Logic bugs can also cause index panics)
 - Integer overflow leading to incorrect output or resource exhaustion
 - Denial-of-service via crafted input (excessive allocation, infinite loops)
