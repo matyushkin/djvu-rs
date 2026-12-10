@@ -88,6 +88,17 @@ djvu encode pages/ --output book.djvu --shared-dict-pages 2
 # Embed TH44 color thumbnails while bundling (multi-page layered)
 djvu encode pages/ --quality quality --thumbnails --output book.djvu
 
+# Encode a photograph or grayscale scan as a mask-less page (INFO + BG44 only)
+djvu encode photo.jpg --quality photo --output photo.djvu
+
+# Let the encoder pick the profile from the image content
+djvu encode scan.png --quality auto --output scan.djvu
+
+# Add an OCR text layer and write a new file (needs the ocr-tesseract or
+# ocr-onnx feature; the default backend is Tesseract)
+djvu ocr scanned.djvu --lang rus+eng --output with-text.djvu
+djvu ocr scanned.djvu --backend onnx --output with-text.djvu
+
 # Raw BZZ compression utilities
 djvu bzz-encode notes.txt --output notes.bzz
 djvu bzz-decode notes.bzz --output notes.txt
@@ -104,7 +115,12 @@ fax/scanner interoperability and is usually larger than JB2.
 `--quality quality` uses the layered encoder (`INFO + Sjbz + BG44...` plus
 `FGbz` when colored foreground is detected) for color input. `--quality
 archival` uses the same layered shape with a denser background sample grid.
-Directory input supports all three profiles, and both directory paths share a
+`--quality photo` writes a mask-less continuous-tone page (`INFO + BG44` only)
+for photographs and grayscale scans. `--quality auto` looks at each input and
+picks the profile itself: bilevel text, a layered document or a photo. For a
+directory or a multi-page TIFF the choice is made for the whole bundle:
+lossless if every page is bilevel, otherwise `quality`.
+Directory input supports `lossless`, `quality`, `archival` and `auto`, and both directory paths share a
 Djbz symbol dictionary across pages: `lossless` uses the shared-Djbz
 multi-page JB2 path, while `quality` / `archival` bundle layered pages that
 keep their own `Sjbz`, `BG44`, and optional `FGbz` chunks on top of the shared
@@ -128,3 +144,20 @@ For newly encoded pages, `PageEncoder::with_metadata` emits the metadata in an
 `DjVuDocumentMut::set_metadata(...)` and `page_mut(...).set_metadata(...)`
 perform a mutation while preserving untouched chunks. These are deliberately
 separate fresh-encode and mutation APIs.
+
+## OCR
+
+`djvu ocr` runs OCR on the pages of a file and writes a new DjVu file with the
+text layer embedded. The subcommand exists only when `djvu` is built with the
+`ocr-tesseract` or `ocr-onnx` feature (`cargo install djvu-rs --features
+cli,ocr-tesseract`).
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--backend` (`-b`) | `tesseract` | `tesseract` (system Tesseract, the supported backend) or `onnx` (experimental neural pipeline, models from the pinned manifest) |
+| `--lang` (`-l`) | `eng` | Recognition languages, for example `rus+eng` |
+| `--model` | none | Unused. `--backend onnx` loads its models from the pinned manifest; the flag stays for CLI-shape stability |
+| `--output` (`-o`) | required | Output DjVu file with the OCR text layer |
+
+See [OCR recognition backends](guide.md#ocr-recognition-backends) for model
+fetching and the quality figures.

@@ -92,7 +92,7 @@ your setup serves the worker or the `.wasm` file from another place, set
 `DjVuViewer.workerUrl` / `DjVuViewer.wasmUrl` before the first element opens a
 file. The document URL must be same-origin or allow CORS.
 
-Size (version 1.0.0-rc.1): the viewer is 25 KB of JavaScript (8 KB gzip) plus
+Size: the viewer is 25 KB of JavaScript (8 KB gzip) plus
 a 5 KB worker (2 KB gzip). The worker loads one WebAssembly build, about
 575 KB (225 KB gzip).
 
