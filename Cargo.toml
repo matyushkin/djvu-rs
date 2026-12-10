@@ -96,9 +96,10 @@ default = ["std"]
 std = ["dep:png", "dep:zune-jpeg", "djvu-zp/std", "djvu-bzz/std", "djvu-iff/std", "djvu-bitmap/std", "djvu-jb2/std", "djvu-pixmap/std", "djvu-iw44/std"]
 # PDF writer owns its stream-compression deps (#509).
 pdf = ["std", "dep:miniz_oxide", "dep:jpeg-encoder"]
-# The CLI also writes CBZ archives, so it owns zip (+ flate2, see the `zip`
-# dependency comment) alongside the PDF writer it exposes.
-cli = ["pdf", "cbz", "dep:clap", "dep:zip", "dep:flate2", "dep:serde_json"]
+# The CLI also writes CBZ and EPUB archives (`djvu render --format epub`), so
+# it owns zip (+ flate2, see the `zip` dependency comment) alongside the PDF
+# and EPUB writers it exposes.
+cli = ["pdf", "cbz", "epub", "dep:clap", "dep:zip", "dep:flate2", "dep:serde_json"]
 tiff = ["dep:tiff", "std"]
 async = ["dep:tokio", "dep:async-stream", "dep:futures-core", "std"]
 parallel = ["dep:rayon", "std", "djvu-bzz/parallel", "djvu-iw44/parallel", "djvu-jb2/parallel"]
