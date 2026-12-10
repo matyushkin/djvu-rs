@@ -26,8 +26,9 @@ gets no more releases.
 djvu-rs is a parser for an untrusted binary format. The following are in scope:
 
 - Panics or aborts when parsing malformed DjVu input
-- Out-of-bounds memory access (the crate forbids `unsafe`, but logic bugs can still
-  cause index panics)
+- Out-of-bounds memory access (`unsafe` is denied by default. It is allowed
+  only in audited places: SIMD kernels and unchecked inner loops, `mmap`,
+  `wasm` and `ffi`. Logic bugs can also cause index panics)
 - Integer overflow leading to incorrect output or resource exhaustion
 - Denial-of-service via crafted input (excessive allocation, infinite loops)
 
@@ -52,7 +53,7 @@ prefer otherwise.
 The `fuzz/` directory contains libFuzzer targets for the decoders, the encoders,
 the document parser and the metadata/validation paths (one per file in
 `fuzz/fuzz_targets/`). CI (`.github/workflows/fuzz.yml`) runs every target for
-60 seconds (`fuzz_iw44` and `fuzz_full` for 240 seconds) on each push to `main`
+60 seconds (`fuzz_iw44` for 240 seconds and `fuzz_full` for 420 seconds) on each push to `main`
 and every Monday.
 
 djvu-rs is **not fuzzed on OSS-Fuzz**. An OSS-Fuzz maintainer declined the
@@ -74,13 +75,13 @@ bearing bounds:
 |------|-------|----------|
 | JB2 symbol pixels (per symbol) | 16 MP | `MAX_SYMBOL_PIXELS` |
 | JB2 symbol pixels (per stream) | 256 MP | `MAX_TOTAL_SYMBOL_PIXELS` |
-| JB2 page / blit pixels | 16 MP / 256 MP | `MAX_PAGE_SYMBOL_PIXELS` / `MAX_TOTAL_BLIT_PIXELS` |
+| JB2 page symbol work / blit pixels | 64 M work units (a refinement pixel costs 4, a direct pixel 1) / 256 MP | `MAX_PAGE_SYMBOL_WORK` / `MAX_TOTAL_BLIT_PIXELS` |
 | JB2 record count | 65 536 | `MAX_RECORDS` |
 | IW44 declared image | 64 MP | checked in `decode_chunk` |
-| BZZ block / total output | 4 MiB / 256 MB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
+| BZZ block / total output | 4 MiB / 256 MiB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
 | IFF / FORM nesting depth | 64 | `MAX_IFF_DEPTH` |
 | NAVM bookmark depth | 256 | `MAX_NAVM_DEPTH` |
-| S-expression (ANTz) depth | bounded | `MAX_SEXPR_DEPTH` |
+| S-expression (ANTz) depth | 64 | `MAX_SEXPR_DEPTH` |
 | **Text-zone (TXTz) depth** | **64** | **`MAX_ZONE_DEPTH`** (#589) |
 | **Text-zone child reservation** | **≤ remaining ÷ 17 bytes** | **`MIN_ZONE_RECORD_BYTES`** (#589) |
 

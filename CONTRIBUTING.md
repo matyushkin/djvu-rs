@@ -18,7 +18,15 @@ Rust **1.89** or later is required (edition 2024; the `wide` SIMD dependency nee
 
 ## Before you open a PR
 
-All of the following must pass locally:
+Run the local gates with one command:
+
+```sh
+make check   # runs scripts/check.sh, the single source of truth for the CI gates
+make hooks   # one-time: run the same checks before every push
+```
+
+`make check` covers formatting, clippy with `-D warnings`, the `no_std` and
+`wasm32` builds, rustdoc links, and the tests. The individual steps are:
 
 ```sh
 cargo fmt --check                  # formatting
@@ -124,22 +132,20 @@ See `RELEASING.md` for how commits drive the automated release process.
 - Link to any relevant issue in the description.
 - If the change touches the public API, update `README.md` examples if needed.
 
-## Triaging an OSS-Fuzz finding
+## Triaging a fuzz finding
 
-djvu-rs is not on OSS-Fuzz at present; see
-[`oss-fuzz/README.md`](oss-fuzz/README.md). Steps 1 to 5 apply the same way
-to a crash that the `Fuzz` workflow (`.github/workflows/fuzz.yml`) finds.
-
-OSS-Fuzz reports arrive as private issues containing a testcase plus a
-reproducer command. Workflow:
+djvu-rs is not on OSS-Fuzz (the submission was declined; see
+[`oss-fuzz/README.md`](oss-fuzz/README.md)). Crashes come from the `Fuzz`
+workflow (`.github/workflows/fuzz.yml`), which runs the libFuzzer targets in
+CI. A crash report holds a testcase and a reproducer command. Workflow:
 
 1. **Reproduce locally**. Drop the testcase into `fuzz/corpus/<target>/`
    and run:
    ```sh
    cargo +nightly fuzz run <target> fuzz/corpus/<target>/<testcase> -- -runs=1
    ```
-   If it doesn't reproduce, check that you're on the same commit OSS-Fuzz
-   was building (the report includes a SHA).
+   If it doesn't reproduce, check that you're on the same commit the fuzz
+   run built (the report includes a SHA).
 2. **Minimise** with `cargo fuzz tmin` if the input is large.
 3. **Add a unit test** under `tests/regression_<codec>.rs` (or the
    appropriate file) that loads the minimised testcase and asserts the
@@ -149,10 +155,9 @@ reproducer command. Workflow:
    Stick to the "Hard rules" above — return a typed error, do not panic.
 5. **Commit the minimised testcase** alongside the fix in
    `fuzz/corpus/<target>/`. It becomes part of the seed corpus on the
-   next OSS-Fuzz build via `oss-fuzz/build.sh`.
-6. **Mark the OSS-Fuzz issue as fixed** by including
-   `Fixes oss-fuzz/<id>` in the commit body so the bot closes it after
-   the next successful build.
+   next fuzz run.
+6. **Close the tracking issue** by including `Fixes #<issue>` in the commit
+   body, if the finding has one.
 
 ## Reporting bugs
 

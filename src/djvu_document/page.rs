@@ -172,6 +172,11 @@ impl SharedDict {
     }
 }
 
+/// One page of a [`DjVuDocument`](super::DjVuDocument).
+///
+/// Get a page from [`DjVuDocument::page`](super::DjVuDocument::page). The page
+/// holds its INFO data and raw chunks; the layers (background, foreground,
+/// mask, text) decode when first needed, and the render methods use them.
 pub struct DjVuPage {
     /// Page info parsed from the INFO chunk.
     pub(super) info: PageInfo,
@@ -372,6 +377,10 @@ impl DjVuPage {
         &self.chunks
     }
 
+    /// The payload of the first chunk of this page with the given four-byte id
+    /// (for example `b"INFO"` or `b"TXTz"`), or `None` if the page has none.
+    ///
+    /// The bytes are the stored chunk data, not decoded.
     pub fn raw_chunk(&self, id: &[u8; 4]) -> Option<&[u8]> {
         self.chunk_slice()
             .iter()
