@@ -23,7 +23,7 @@ and encodes [1.4–3.8× faster than DjVuLibre](#performance).
 | Create DjVu from images (PNG/JPEG/TIFF) | [`djvu encode`](docs/cli.md#encoding-profiles) or [`PageEncoder`](docs/guide.md#encoding--low-level-api) |
 | Add an OCR text layer to a scan | [`djvu ocr`](docs/guide.md#ocr-recognition-backends) (Tesseract) |
 | Merge, split, edit documents | [`djvu merge` / `djvu split`](docs/cli.md), [`DocumentEditor`](docs/guide.md#typed-document-editing), `DjVuDocumentMut` |
-| Stream huge books page-by-page | [Lazy async loading](docs/guide.md#lazy-async-loading) — first pixel after ~29 KB of a 100 MB file |
+| Stream huge books page-by-page | [Lazy async loading](docs/guide.md#lazy-async-loading) — first pixel after ~26 KB of a 100 MB file |
 
 ## Install
 
@@ -154,7 +154,7 @@ demo and [lazy HTTP `Range` loading](examples/wasm/range_lazy.md)
   [`docs/optimizer.md`](docs/optimizer.md).
 - **OCR: Tesseract is the supported backend.** `ocr-onnx` is experimental
   (pinned models, options ignored). On 20 pages of real scans its character
-  error rate is 3.0 % against 5.6 % for Tesseract on Cyrillic, but 6.3 %
+  error rate is 2.9 % against 5.6 % for Tesseract on Cyrillic, but 1.5 %
   against 1.3 % on Latin, and it needs 2.5 to 2.8 times longer per page.
   See [`docs/ocr-model-metrics.md`](docs/ocr-model-metrics.md#real-scans-989).
 
@@ -164,7 +164,7 @@ demo and [lazy HTTP `Range` loading](examples/wasm/range_lazy.md)
 |------|---------|-------------|
 | `std` | enabled | `DjVuDocument`, file I/O, rendering — the decode-only surface |
 | `pdf` | disabled | PDF export via `djvu_to_pdf` (owns `miniz_oxide` + `jpeg-encoder`) |
-| `cli` | disabled | Build the `djvu` command-line binary (implies `pdf` and `cbz`) |
+| `cli` | disabled | Build the `djvu` command-line binary (implies `pdf`, `cbz` and `epub`) |
 | `cbz` | disabled | CBZ (comic-book ZIP) export — backs `render --format cbz` (owns `zip`) |
 | `tiff` | disabled | TIFF export (`djvu_to_tiff`) **and** TIFF encode input for `djvu encode` / `decode_image_to_pixmap` |
 | `async` | disabled | Async render API and lazy `AsyncRead + AsyncSeek` document loading |
@@ -197,9 +197,13 @@ M1 Max, same machine for both):
 |------|--------:|----------:|--------:|
 | Render `colorbook.djvu` @ 150 dpi (page open) | 4.46 ms | 6.37 ms | **1.4×** |
 | Render `cable_1973_100133.djvu` @ 300 dpi, B&W | 22.6 ms | 36.8 ms | **1.6×** |
-| Cold open + decode + render, `colorbook.djvu` | 13.7 ms | 41.6 ms | **3.0×** |
+| Cold open + decode + render, `colorbook.djvu` (see note) | 13.7 ms | 41.6 ms | **3.0×** |
 | Encode colour scan, IW44 vs `c44` | 151 ms | 474 ms | **3.1×** |
 | Encode text page, lossless JB2 vs `cjb2` | 7.0 ms | 26.6 ms | **3.8×** |
+
+The cold row compares two harnesses (a Criterion parse and first render against
+the libdjvulibre open, decode and render), so the two are close but not
+identical measurements. The other render rows are warm.
 
 Full matrix and methodology: [BENCHMARKS_RESULTS.md](BENCHMARKS_RESULTS.md);
 live [benchmark](https://matyushkin.github.io/djvu-rs/dev/bench/) and

@@ -379,27 +379,27 @@ of ceilings lives in [`../SECURITY.md`](../SECURITY.md#decode-time-resource-ceil
 | Axis | Bound | Constant |
 |------|-------|----------|
 | JB2 symbol pixels (per symbol / per stream) | 16 MP / 256 MP | `MAX_SYMBOL_PIXELS` / `MAX_TOTAL_SYMBOL_PIXELS` |
-| JB2 page / blit pixels | 16 MP / 256 MP | `MAX_PAGE_SYMBOL_PIXELS` / `MAX_TOTAL_BLIT_PIXELS` |
+| JB2 page symbol work / blit pixels | 64 M work units (a refinement pixel costs 4, a direct pixel 1) / 256 MP | `MAX_PAGE_SYMBOL_WORK` / `MAX_TOTAL_BLIT_PIXELS` |
 | JB2 record count | 65 536 | `MAX_RECORDS` |
 | IW44 declared image | 64 MP | checked in `decode_chunk` |
-| BZZ block / total output | 4 MiB / 256 MB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
+| BZZ block / total output | 4 MiB / 256 MiB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
 | IFF / FORM nesting depth | 64 | `MAX_IFF_DEPTH` |
 | NAVM bookmark depth | 256 | `MAX_NAVM_DEPTH` |
 | S-expression (ANTz) depth | 64 | `MAX_SEXPR_DEPTH` |
 | Text-zone (TXTz) depth | 64 | `MAX_ZONE_DEPTH` |
 | Pixmap pixels | 64 MP | `MAX_PIXELS` |
-| Render output pixels | 512 MP | [`DEFAULT_MAX_RENDER_PIXELS`](../../src/validate.rs) |
+| Render output pixels | 512 MP | [`DEFAULT_MAX_RENDER_PIXELS`](../src/resource_limits.rs) |
 
-**Configurable budgets.** Callers may supply a [`ResourceLimits`](../../src/validate.rs)
-budget via [`ParseOptions::limits`](../../src/validate.rs) on
-[`DjVuDocument::parse_with_options`](../../src/djvu_document/document.rs) /
-[`Document::from_bytes_with_options`](../../src/lib.rs), or via
-[`RenderRequest::limits`](../../src/djvu_render/request.rs) on a render.
+**Configurable budgets.** Callers may supply a [`ResourceLimits`](../src/resource_limits.rs)
+budget via [`ParseOptions::limits`](../src/resource_limits.rs) on
+[`DjVuDocument::parse_with_options`](../src/djvu_document/document.rs) /
+[`Document::from_bytes_with_options`](../src/lib.rs), or via
+[`RenderRequest::limits`](../src/djvu_render/request.rs) on a render.
 Unset fields mean “no limit on this axis”. When render calls omit an explicit
 override, the document inherits limits stored at parse time. When both are
 unset, render output inherits [`DEFAULT_MAX_RENDER_PIXELS`]. Use
 [`ResourceLimits::inherited`] for the documented default render ceiling only.
-Per-render tightening uses [`RenderRequest::limits`](../../src/djvu_render/request.rs).
+Per-render tightening uses [`RenderRequest::limits`](../src/djvu_render/request.rs).
 The validator and `djvu validate --limits` use the same type.
 
 **Render caches are bounded by default (since 0.33).** The decode results a
@@ -436,7 +436,7 @@ the failing entry point returns a typed error naming the axis and operation:
 | JB2 too many records | `Jb2Error::TooManyRecords` | `DocError::Jb2` / `RenderError::Jb2` |
 | IW44 image too large | `Iw44Error::ImageTooLarge` | `DocError::Iw44` / `RenderError::Iw44` |
 | BZZ block / output too large | `BzzError::BlockSizeTooLarge(_)` / `OutputTooLarge` | `DocError::Bzz` / `RenderError::Bzz` |
-| Configured document/render budget exceeded | [`ResourceLimitExceeded`](../../src/validate.rs) | [`DocError::ResourceLimit`](../../src/djvu_document/error.rs) / [`RenderError::ResourceLimit`](../../src/djvu_render/options.rs) |
+| Configured document/render budget exceeded | [`ResourceLimitExceeded`](../src/resource_limits.rs) | [`DocError::ResourceLimit`](../src/djvu_document/error.rs) / [`RenderError::ResourceLimit`](../src/djvu_render/options.rs) |
 
 The wrapping variant (`Iff` / `Jb2` / `Iw44` / `Bzz`) identifies which
 decode stage rejected the input; the inner variant identifies the axis.

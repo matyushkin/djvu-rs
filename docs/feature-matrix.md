@@ -29,10 +29,10 @@ full power-set explosion (which is intractable for ~20 features).
 | *(default)* `std` | decode-only surface, no writer deps | `Lint`, `Test (stable)`, feature-hygiene |
 | `ffi` | experimental C ABI | feature-matrix job, `Lint (cli+epub+ffi)`, tests |
 | `pdf` | PDF writer (+ owns miniz_oxide/jpeg-encoder) | `Lint (cli+epub)`, feature-matrix job |
-| `epub` | EPUB writer (+ owns zip/flate2) | `Lint (cli+epub)`, feature-matrix job |
+| `epub` | EPUB writer (+ owns zip/flate2/jpeg-encoder) | `Lint (cli+epub)`, feature-matrix job |
 | `cbz` | CBZ writer | feature-matrix job |
 | `tiff` | TIFF writer | feature-matrix job |
-| `cli` (= `pdf,cbz` + clap) | the `djvu` binary | `Test (stable)`, Windows/aarch64 smoke |
+| `cli` (= `pdf,cbz,epub` + clap) | the `djvu` binary | `Test (stable)`, Windows/aarch64 smoke |
 | `async` | async render + lazy loading | feature-matrix job, README doctests |
 | `parallel` | rayon multi-page render | `Test (parallel feature)` |
 | `mmap` | memory-mapped I/O | feature-matrix job |
@@ -59,8 +59,9 @@ full power-set explosion (which is intractable for ~20 features).
    serde_json). Enforced by `scripts/check_feature_hygiene.sh` in the required
    `Lint` gate.
 2. **Writers own their deps.** `pdf` owns `miniz_oxide`+`jpeg-encoder`; `epub`
-   /`cbz` own `zip`+`flate2`; `cli` layers `clap`+`serde_json` on top. No
-   writer dependency is reachable without its feature.
+   owns `zip`+`flate2`+`jpeg-encoder`; `cbz` owns `zip`+`flate2`; `cli` enables
+   all three and layers `clap`+`serde_json` on top. No writer dependency is
+   reachable without its feature.
 3. **`std`-implied features.** `pdf`, `epub`, `cbz`, `tiff`, `async`,
    `parallel`, `mmap`, `image`, `wasm`, and all `ocr-*` features imply `std`.
    The `no_std` surface is exactly the codec primitives.

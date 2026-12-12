@@ -28,5 +28,6 @@ focused consumers: [`djvu-iff`](../crates/djvu-iff), [`djvu-bzz`](../crates/djvu
 [`djvu-bitmap`](../crates/djvu-bitmap), [`djvu-jb2`](../crates/djvu-jb2),
 [`djvu-pixmap`](../crates/djvu-pixmap), [`djvu-iw44`](../crates/djvu-iw44), and
 [`djvu-zp`](../crates/djvu-zp). All of them (and the codec modules of the main
-crate) are `no_std`-compatible with `alloc` only, and are continuously fuzzed
-via in-tree libFuzzer targets and OSS-Fuzz project files.
+crate) are `no_std`-compatible with `alloc` only, and are fuzzed in CI
+(each push to `main`, and weekly) via in-tree libFuzzer targets. djvu-rs is not
+on OSS-Fuzz; see [`oss-fuzz/README.md`](../oss-fuzz/README.md).

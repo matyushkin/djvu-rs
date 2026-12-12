@@ -4,7 +4,7 @@ version = "1.0.0-rc.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
-description = "Python bindings for djvu-rs — pure-Rust DjVu decoder"
+description = "Python bindings for djvu-rs — pure-Rust DjVu decoder and encoder"
 publish = false
 
 [lib]

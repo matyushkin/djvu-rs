@@ -1,9 +1,16 @@
 //! Pure-Rust DjVu decoder written from the DjVu v3 public specification.
 //!
-//! This crate implements the full DjVu v3 document format in safe Rust,
+//! This crate implements the full DjVu v3 document format,
 //! including IFF container parsing, JB2 bilevel decoding, IW44 wavelet
 //! decoding, BZZ decompression, text layer extraction, and annotation parsing.
 //! All algorithms are written from the public DjVu spec with no GPL code.
+//!
+//! `unsafe` code is denied by default (`#![deny(unsafe_code)]`). It is allowed
+//! only in a few places, each marked `#[allow(unsafe_code)]`:
+//! SIMD kernels and unchecked inner loops in the IW44 wavelet/colour code, the
+//! JB2 direct-bitmap encoder and the RGB-to-RGBA render helper; the optional
+//! `mmap` file mapping; the `wasm` zero-copy pixel view; and the optional `ffi`
+//! C ABI.
 //!
 //! # Key public types
 //!
@@ -242,9 +249,10 @@ pub mod component_graph;
 
 /// Layered, non-rendering DjVu document validation.
 ///
-/// Structural, dependency, and codec checks are available now. Semantic and
-/// resource layers are reserved for later validator slices so callers can rely
-/// on a stable finding schema from the first release.
+/// Structural, dependency, codec, and resource checks are available. The
+/// resource layer is header-only and enforces a [`resource_limits::ResourceLimits`]
+/// budget (the limit types live in [`resource_limits`]). The semantic layer is
+/// part of the finding schema but has no checks yet.
 #[cfg(feature = "std")]
 pub mod validate;
 
@@ -555,7 +563,8 @@ pub use pixmap::{GrayPixmap, Pixmap, PixmapError};
 #[cfg(feature = "std")]
 pub use text::{TextLayer, TextZone, TextZoneKind};
 
-// Bookmark type alias — same shape as DjVuBookmark
+/// A table-of-contents entry. Alias of [`DjVuBookmark`], the type returned by
+/// [`Document::bookmarks`].
 #[cfg(feature = "std")]
 pub type Bookmark = DjVuBookmark;
 

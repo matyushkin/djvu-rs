@@ -65,12 +65,15 @@ views, and document export — `to_pdf` / `write_pdf`, `to_epub` / `write_epub`,
 each `write_*` streams to a file and holds one page at a time. `Editor` edits
 annotations, text layers, metadata and bookmarks, exchanged as dicts in the
 serde shape of the Rust models; `save` validates and replaces the file
-atomically.
+atomically. `encode_page` and `encode_document` create DjVu from images.
+`merge`, `split` and `remove_pages` edit whole documents.
 
 **Not exposed in the Python bindings** (use the Rust crate / CLI instead):
 
-- encode / `PageEncoder`
-- structural edits: merge, split, page insert / remove, indirect documents
+- the `PageEncoder` builder (`encode_page` / `encode_document` cover the
+  common cases)
+- indirect documents (`to_indirect`, `create_indirect`); `Editor` rejects them
+- the codec crates (IFF, BZZ, JB2, IW44, ZP) as separate APIs
 
 ### Typed exceptions
 

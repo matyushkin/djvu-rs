@@ -200,7 +200,14 @@ not pinned by this repository, so the two hashes identify them.
 ### Outcome
 
 `ocr-onnx` stays experimental. The rule needs both scripts and the Latin
-script fails it:
+script fails it. The figures below are those of this first run, on
+2026-11-17. The change in #1004 (next section) lowered the `ocr-onnx` Latin
+CER from 0.0633 to 0.0152, against 0.0128 for Tesseract, and the Cyrillic
+CER from 0.0300 to 0.0293, against 0.0561. The rule still fails on Latin,
+so the decision is the same. The times below are the only ones of the two
+runs that are comparable.
+
+First run:
 
 - Cyrillic: CER 0.0300 against 0.0561. `ocr-onnx` makes about half the
   character errors of Tesseract.
