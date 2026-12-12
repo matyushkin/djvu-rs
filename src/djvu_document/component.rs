@@ -4,8 +4,13 @@
 use alloc::{boxed::Box, string::String, vec::Vec};
 
 /// The kind of an external component listed by an indirect `FORM:DJVM`.
+///
+/// The enum is `#[non_exhaustive]`: DIRM has a fourth kind, the shared
+/// annotation component, which is reported as [`ComponentKind::Shared`] today
+/// and may get its own variant in a later release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub enum ComponentKind {
     /// A renderable `FORM:DJVU` page.
     Page,

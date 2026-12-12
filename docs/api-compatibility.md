@@ -94,7 +94,7 @@ geometry (`Rect`, `RenderRect`, `TileRect`), pixels (`Pixmap`, `GrayPixmap`,
 `ComponentId`, …). Adding a public field to one of them is breaking. So is
 adding a variant to an enum that the format or geometry closes
 (`TextZoneKind`, `Rotation`, `UserRotation`, `annotation::Shape`,
-`ComponentKind`, `PlaneStatus`, `iff::Chunk`).
+`iff::Chunk`).
 
 **Third-party types.** A type from another crate in a stable signature ties
 djvu-rs to that crate's major version: its next breaking release becomes a
