@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.2...v1.0.0) (2026-12-12)
+
+
+### Bug Fixes
+
+* **cli:** enable epub in the cli feature; correct stale docs before 1.0 ([#1042](https://github.com/matyushkin/djvu-rs/issues/1042)) ([9e65f32](https://github.com/matyushkin/djvu-rs/commit/9e65f324f29bfc2578564bb9137eb9d4d416201e))
+
 ## [1.0.0-rc.2](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.1...v1.0.0-rc.2) (2026-12-05)
 
 
