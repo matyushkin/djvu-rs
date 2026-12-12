@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796588708364,
+  "lastUpdate": 1797070904622,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28504,6 +28504,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 30327000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9e65f324f29bfc2578564bb9137eb9d4d416201e",
+          "message": "fix(cli): enable epub in the cli feature; correct stale docs before 1.0 (#1042)\n\n* fix(cli): enable epub in the cli feature so render --format epub works\n\n* docs: state exactly where unsafe code is allowed, and refresh SECURITY limits and fuzz times\n\n* docs: correct OCR, benchmark, CLI, packaging and wasm size figures\n\n* docs: do not call the unsafe blocks audited",
+          "timestamp": "2026-12-12T11:59:07+02:00",
+          "tree_id": "aa957705c23e4ce60c8f1316891eaf31ccbcc01b",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/9e65f324f29bfc2578564bb9137eb9d4d416201e"
+        },
+        "date": 1797070902668,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 100000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 5276000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 34474000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 33052999,
             "range": "± 0",
             "unit": "ns/iter"
           }
