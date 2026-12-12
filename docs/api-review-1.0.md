@@ -88,7 +88,7 @@ should land. *Status* is filled in as pull requests merge.
 | # | Item | Change | Status |
 |---|------|--------|--------|
 | F1 | `annotation::{Annotation, MapArea}`, `text::Paragraph`, `ocr_tesseract::TesseractBackend` (public `String` field, constructor `with_tessdata`), `djvu_jb2::encode::AlignedRefine`, `djvu_iff::{Form, IffChunk}`. | `#[non_exhaustive]` + `with_*` methods. | |
-| F2 | `semantic_diff::PlaneStatus`, `ComponentKind` are listed as closed but are not (`ComponentKind` has no shared-annotation kind). | `#[non_exhaustive]`; update the closed list in §1. | this PR |
+| F2 | `semantic_diff::PlaneStatus`, `ComponentKind` are listed as closed but are not (`ComponentKind` has no shared-annotation kind). | `#[non_exhaustive]`; update the closed list in §1. | #1044 |
 | F3 | `Copy` on growing options: `ParseOptions`, `CacheBudgetOptions`, `Iw44EncodeOptions`, `Jb2EncodeOptions`, `IngestPolicy`. | Drop `Copy`. | |
 | F4 | `Iw44EncodeOptions::chroma_half` is a documented no-op; `ValidateOptions::strict` is a no-op. | Remove. | |
 | F5 | `Iw44Image::{width, height}` are writable public fields that `to_rgb` relies on. | Private + accessors. | |
