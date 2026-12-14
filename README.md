@@ -169,7 +169,7 @@ demo and [lazy HTTP `Range` loading](examples/wasm/range_lazy.md)
 | `tiff` | disabled | TIFF export (`djvu_to_tiff`) **and** TIFF encode input for `djvu encode` / `decode_image_to_pixmap` |
 | `async` | disabled | Async render API and lazy `AsyncRead + AsyncSeek` document loading |
 | `parallel` | disabled | Parallel multi-page render via `rayon` (`render_pages_parallel`) |
-| `mmap` | disabled | Memory-mapped file I/O via `memmap2` (`MmapDocument::open`) |
+| `mmap` | disabled | Memory-mapped file I/O via `memmap2` (`MmapDocument::open`, an `unsafe` function: the file must not change while it is open) |
 | `serde` | disabled | `Serialize` + `Deserialize` for all public data types |
 | `image` | disabled | `image::ImageDecoder` impl via `DjVuDecoder` — integrates with the `image` crate |
 | `epub` | disabled | EPUB 3 export via `djvu_to_epub` — page images, text overlay, bookmarks as nav (owns `zip`) |

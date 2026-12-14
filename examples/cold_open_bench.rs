@@ -195,6 +195,13 @@ fn render_native(page: &DjVuPage) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Map the benchmark corpus file.
+fn open_mmap(path: &Path) -> Result<MmapDocument, djvu_rs::DocError> {
+    // SAFETY: the benchmark only reads the corpus file, and the operator must
+    // not change that file while the benchmark runs.
+    unsafe { MmapDocument::open(path) }
+}
+
 /// Open `path` via `mmap`, optionally issue the B6 `madvise(WILLNEED)` hint,
 /// sleep `delay_ms` (simulating whatever the caller does between "know I'll
 /// need this page" and "actually render it"), then render `page_idx` at
@@ -207,7 +214,7 @@ fn open_and_render(
     delay_ms: u64,
 ) -> Result<Duration, Box<dyn std::error::Error>> {
     let start = Instant::now();
-    let doc = MmapDocument::open(path)?;
+    let doc = open_mmap(path)?;
     if advise {
         #[cfg(unix)]
         {
@@ -335,7 +342,7 @@ fn prefetch_lever(
         // Fresh document each iteration so render caches start cold — mirrors
         // a reader who has just opened the book and is turning pages for the
         // first time (the case prefetch is meant to help).
-        let doc = Arc::new(MmapDocument::open(file)?.into_document());
+        let doc = Arc::new(open_mmap(file)?.into_document());
         if next_idx >= doc.page_count() {
             return Err("--page + 1 is out of range for this corpus".into());
         }
@@ -347,7 +354,7 @@ fn prefetch_lever(
     }
 
     for _ in 0..iters {
-        let doc = Arc::new(MmapDocument::open(file)?.into_document());
+        let doc = Arc::new(open_mmap(file)?.into_document());
         render_native(doc.page(page_idx)?)?;
         doc.prefetch_page(next_idx);
         std::thread::sleep(Duration::from_millis(dwell_ms));
