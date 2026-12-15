@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797375703244,
+  "lastUpdate": 1797377266158,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28696,6 +28696,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 33235000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3c5aa1fc094bcf695ad71938f3328a21bc79a7cf",
+          "message": "feat(api)!: make Iw44Image width and height read-only (#1049)\n\n* feat(api)!: make Iw44Image width and height read-only\n\n`Iw44Image::width` and `height` were public fields. A caller could write\nto them, and `to_rgb` then used a size that did not match the decoded\nplanes. The fields are now private, and the methods `width()` and\n`height()` read them.\n\nBREAKING CHANGE: `Iw44Image::width` and `Iw44Image::height` are methods,\nnot fields. Add `()` to each read.\n\n* docs(api-review): record the F5 pull request",
+          "timestamp": "2026-12-16T01:02:55+02:00",
+          "tree_id": "e320bc57487d41f6bc724f42b6b075175ec0ea73",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/3c5aa1fc094bcf695ad71938f3328a21bc79a7cf"
+        },
+        "date": 1797377263930,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 110000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6125000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40201000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 38569000,
             "range": "± 0",
             "unit": "ns/iter"
           }
