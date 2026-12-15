@@ -27,7 +27,7 @@ use crate::{
     djvu_document::{DjVuBookmark, DjVuDocument, DjVuPage, DocError},
     djvu_render::RenderError,
     export_common::{PageRun, ScratchPool, export_pages},
-    export_control::{ExportObserver, NoOpObserver},
+    export_control::{ExportObserver, NoOpObserver, ZipWriteError},
     text::Rect,
 };
 
@@ -43,15 +43,25 @@ pub enum EpubError {
     /// Render error.
     #[error("render error: {0}")]
     Render(#[from] RenderError),
-    /// ZIP I/O error.
+    /// The ZIP writer failed for a reason other than the output sink.
+    ///
+    /// A failure of the sink is [`Self::Io`].
     #[error("zip error: {0}")]
-    Zip(#[from] zip::result::ZipError),
+    Zip(#[source] ZipWriteError),
     /// I/O error.
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     /// Export was cancelled by its observer.
     #[error("export cancelled")]
     Cancelled,
+}
+
+/// Turn an error of the ZIP library into the public error type.
+fn zip_error(error: zip::result::ZipError) -> EpubError {
+    match ZipWriteError::split(error) {
+        Ok(zip) => EpubError::Zip(zip),
+        Err(io) => EpubError::Io(io),
+    }
 }
 
 // ── Options ───────────────────────────────────────────────────────────────────
@@ -223,14 +233,16 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     zip.start_file(
         "mimetype",
         SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-    )?;
+    )
+    .map_err(zip_error)?;
     zip.write_all(b"application/epub+zip")?;
 
     // 2. META-INF/container.xml
     zip.start_file(
         "META-INF/container.xml",
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )?;
+    )
+    .map_err(zip_error)?;
     zip.write_all(CONTAINER_XML.as_bytes())?;
 
     // 3. Per-page content. Building a page's artifacts (render → PNG encode →
@@ -261,7 +273,8 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     zip.start_file(
         "OEBPS/nav.xhtml",
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )?;
+    )
+    .map_err(zip_error)?;
     zip.write_all(nav_xhtml.as_bytes())?;
 
     // 5. OPF package document
@@ -269,17 +282,18 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     zip.start_file(
         "OEBPS/content.opf",
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )?;
+    )
+    .map_err(zip_error)?;
     zip.write_all(opf.as_bytes())?;
 
-    zip.finish()?;
+    zip.finish().map_err(zip_error)?;
     Ok(())
 }
 
 /// Finish the ZIP central directory so callers can inspect the valid partial
 /// archive produced before cancellation, then report cancellation.
 fn finish_cancelled_epub<W: Write + Seek>(zip: ZipWriter<W>) -> Result<(), EpubError> {
-    zip.finish()?;
+    zip.finish().map_err(zip_error)?;
     Err(EpubError::Cancelled)
 }
 
@@ -307,13 +321,15 @@ fn write_page_artifacts<W: Write + Seek>(
     zip.start_file(
         &art.img_path,
         SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-    )?;
+    )
+    .map_err(zip_error)?;
     zip.write_all(&art.png_bytes)?;
 
     zip.start_file(
         &art.xhtml_path,
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )?;
+    )
+    .map_err(zip_error)?;
     zip.write_all(&art.xhtml_bytes)?;
     Ok(())
 }
@@ -1023,12 +1039,10 @@ mod tests {
         )
         .expect_err("injected sink failure must be returned");
 
-        assert!(
-            matches!(
-                error,
-                EpubError::Io(ref error) if error.kind() == std::io::ErrorKind::Other
-            ) || matches!(error, EpubError::Zip(zip::result::ZipError::Io(_)))
-        );
+        assert!(matches!(
+            error,
+            EpubError::Io(ref error) if error.kind() == std::io::ErrorKind::Other
+        ));
     }
 
     #[test]

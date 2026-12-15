@@ -905,6 +905,58 @@ pub fn open_book() -> Result<DjVuDocument, Box<dyn std::error::Error>> {
 }
 ```
 
+### The `zip` crate is out of the CBZ and EPUB API
+
+`CbzError::Zip` and `EpubError::Zip` carried `zip::result::ZipError`, and
+`cbz::write_pages` and `cbz::write_pages_with_observer` took a
+`zip::ZipWriter`. Both tied djvu-rs to one major version of the `zip` crate.
+
+- `CbzError::Zip` and `EpubError::Zip` now carry
+  `export_control::ZipWriteError`. The type is opaque: read its message with
+  `to_string()` and the cause with `source()`.
+- `From<zip::result::ZipError>` is no longer implemented for `CbzError` and
+  `EpubError`.
+- A failure of the output sink is now always the `Io` variant. Before, it
+  could also arrive as `Zip(ZipError::Io(_))`.
+- `cbz::write_pages` and `cbz::write_pages_with_observer` are removed. Pass
+  the sink itself to `cbz::djvu_to_cbz_writer` or to the new
+  `cbz::djvu_to_cbz_writer_with_observer`. They write the central directory
+  of the ZIP file themselves.
+
+Before:
+
+```rust,ignore
+let mut zip = zip::ZipWriter::new(file);
+djvu_rs::cbz::write_pages_with_observer(&mut zip, &doc, &opts, &mut observer)?;
+zip.finish()?;
+```
+
+After:
+
+```rust
+# #[cfg(feature = "cbz")]
+# mod after {
+use djvu_rs::cbz::{CbzError, CbzOptions, djvu_to_cbz_writer_with_observer};
+use djvu_rs::{DjVuDocument, ExportObserver};
+
+pub fn export(
+    doc: &DjVuDocument,
+    file: std::fs::File,
+    observer: &mut dyn ExportObserver,
+) -> Result<(), CbzError> {
+    djvu_to_cbz_writer_with_observer(doc, &CbzOptions::default(), file, observer)
+}
+
+pub fn describe(error: &CbzError) -> String {
+    match error {
+        CbzError::Io(io) => format!("could not write the archive: {io}"),
+        CbzError::Zip(zip) => format!("the ZIP writer failed: {zip}"),
+        _ => error.to_string(),
+    }
+}
+# }
+```
+
 ### The `jpeg` feature is removed
 
 The feature enabled nothing that `std` does not already enable: JPEG
