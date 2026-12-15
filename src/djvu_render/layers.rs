@@ -225,8 +225,8 @@ pub(super) fn decode_background_chunks(
             if !iw44_reduction_is_legal(
                 page.width() as u32,
                 page.height() as u32,
-                img.width,
-                img.height,
+                img.width(),
+                img.height(),
             ) {
                 return Err(RenderError::Iw44(crate::Iw44Error::Invalid));
             }

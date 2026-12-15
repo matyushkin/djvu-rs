@@ -779,21 +779,21 @@ pub(crate) fn render_region_tiled_cancellable(
                         let (lo, hi) = bg_rows_needed(
                             (page.width() as u32, page.height() as u32),
                             (full_w, full_h),
-                            (image.width, image.height),
+                            (image.width(), image.height()),
                             tile_y0..tile_y0 + tile_h,
                         );
                         // Only the columns of this region's tiles.
                         let cols = bg_cols_needed(
                             page.width() as u32,
                             full_w,
-                            image.width,
+                            image.width(),
                             tx0 * TILE_SIZE..(tx1 + 1).saturating_mul(TILE_SIZE).min(full_w),
                         );
                         row_band = Some((image.rgb_window(lo..hi, cols)?, lo));
                     }
                     let mut tile_ctx = match (banded, &row_band) {
                         (Some(image), Some((band, lo))) => {
-                            ctx_template.with_bg(Some(PlaneView::band(band, image.height, *lo)))
+                            ctx_template.with_bg(Some(PlaneView::band(band, image.height(), *lo)))
                         }
                         _ => ctx_template,
                     };

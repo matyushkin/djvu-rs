@@ -73,7 +73,7 @@ fn largest_layer(page: &DjVuPage) -> usize {
     let mut largest = 0;
     if let Some(bg) = page.decoded_bg44() {
         largest = largest.max(bg.heap_bytes());
-        largest = largest.max(bg.width as usize * bg.height as usize * 4);
+        largest = largest.max(bg.width() as usize * bg.height() as usize * 4);
     }
     if let Some(mask) = page.decoded_mask() {
         largest = largest.max(mask.data.len());
@@ -355,7 +355,7 @@ fn a_held_layer_survives_the_sweep_that_evicts_it() {
     let bg = page
         .decoded_bg44()
         .expect("colorbook page 0 has a BG44 background");
-    let (w, h) = (bg.width, bg.height);
+    let (w, h) = (bg.width(), bg.height());
     let bytes = bg.heap_bytes();
     assert!(bytes > 0, "the background must hold real bytes");
 
@@ -371,7 +371,7 @@ fn a_held_layer_survives_the_sweep_that_evicts_it() {
         "after the sweep the reader must hold the only handle"
     );
     assert_eq!(
-        (bg.width, bg.height),
+        (bg.width(), bg.height()),
         (w, h),
         "the held background must be intact"
     );
@@ -385,7 +385,7 @@ fn a_held_layer_survives_the_sweep_that_evicts_it() {
         "a rebuilt layer must be a fresh handle, not the reader's"
     );
     assert_eq!(
-        (again.width, again.height, again.heap_bytes()),
+        (again.width(), again.height(), again.heap_bytes()),
         (w, h, bytes),
         "a rebuilt layer must match the original"
     );

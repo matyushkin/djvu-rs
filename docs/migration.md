@@ -919,6 +919,30 @@ TypeScript declarations, not the Rust items. The JavaScript API does not
 change. Rust code that used `WasmDocument` and the other `Wasm*` types
 directly uses `DjVuDocument` and `RenderRequest` instead.
 
+### `Iw44Image` width and height are methods
+
+`Iw44Image::width` and `Iw44Image::height` were public fields. Code could
+write to them, and `to_rgb` then used a size that did not match the decoded
+planes. They are now private, and two methods of the same names read them.
+Add `()` to each read. The size cannot be set: the first chunk passed to
+`decode_chunk` defines it.
+
+Before:
+
+```rust,ignore
+let (w, h) = (img.width, img.height);
+```
+
+After:
+
+```rust
+use djvu_rs::iw44::Iw44Image;
+
+fn size(img: &Iw44Image) -> (u32, u32) {
+    (img.width(), img.height())
+}
+```
+
 ### `djvu_rs::Error` is a typed enum owned by djvu-rs
 
 `djvu_rs::Error` (the error of `Document` and `Page`) was an alias of
