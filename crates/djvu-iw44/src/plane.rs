@@ -599,13 +599,15 @@ impl PlaneDecoder {
         use djvu_zp::tables::{LPS_NEXT, MPS_NEXT, PROB, THRESHOLD};
 
         // Extract ZP state to true stack-locals — LLVM keeps these in registers.
-        let mut a = zp.a;
-        let mut c = zp.c;
-        let mut fence = zp.fence;
-        let mut bit_buf = zp.bit_buf;
-        let mut bit_count = zp.bit_count;
-        let data = zp.data;
-        let mut pos = zp.pos;
+        let djvu_zp::ZpState {
+            mut a,
+            mut c,
+            mut fence,
+            mut bit_buf,
+            mut bit_count,
+            mut pos,
+        } = zp.state();
+        let data = zp.input();
 
         macro_rules! read_byte {
             () => {{
@@ -736,12 +738,14 @@ impl PlaneDecoder {
         }
 
         // Write back ZP state so subsequent calls see the updated arithmetic.
-        zp.a = a;
-        zp.c = c;
-        zp.fence = fence;
-        zp.bit_buf = bit_buf;
-        zp.bit_count = bit_count;
-        zp.pos = pos;
+        zp.set_state(djvu_zp::ZpState {
+            a,
+            c,
+            fence,
+            bit_buf,
+            bit_count,
+            pos,
+        });
     }
 
     /// Advance quantization step and band counter after one slice.

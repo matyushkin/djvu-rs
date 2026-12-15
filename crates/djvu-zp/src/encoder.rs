@@ -62,6 +62,7 @@ impl ZpEncoder {
     /// it cannot change what a decoder reads. Used by encoder-side size-attribution
     /// probes (e.g. per-band byte accounting) that need a running total without
     /// waiting for `finish()`.
+    #[doc(hidden)]
     pub fn bytes_written(&self) -> usize {
         self.output.len()
     }
@@ -94,6 +95,7 @@ impl ZpEncoder {
     /// bit per symbol (IW44 coefficients, BZZ): the fast path is one add, so
     /// the call costs more than the code it inlines. JB2 keeps `encode_bit`,
     /// where inlining measured slower.
+    #[doc(hidden)]
     #[inline(always)]
     pub fn encode_bit_inline(&mut self, ctx: &mut u8, bit: bool) {
         let state = *ctx as usize;
@@ -115,6 +117,7 @@ impl ZpEncoder {
     /// An MPS bit on the fast path (`a + p < 0x8000`) only adds `p` to `a`,
     /// so a run of them collapses into one multiply-add; only the bits that
     /// reach `0x8000` (one shift each) take the full MPS step.
+    #[doc(hidden)]
     pub fn encode_run(&mut self, ctx: &mut u8, bit: bool, mut n: usize) {
         while n > 0 {
             let state = *ctx as usize;

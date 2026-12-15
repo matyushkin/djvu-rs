@@ -131,13 +131,15 @@ pub(super) fn decode_direct_row(
 ) {
     use djvu_zp::tables::{LPS_NEXT, MPS_NEXT, PROB, THRESHOLD};
 
-    let mut a: u32 = zp.a;
-    let mut c: u32 = zp.c;
-    let mut fence: u32 = zp.fence;
-    let mut bit_buf = zp.bit_buf;
-    let mut bit_count = zp.bit_count;
-    let data = zp.data;
-    let mut pos = zp.pos;
+    let djvu_zp::ZpState {
+        mut a,
+        mut c,
+        mut fence,
+        mut bit_buf,
+        mut bit_count,
+        mut pos,
+    } = zp.state();
+    let data = zp.input();
 
     macro_rules! read_byte {
         () => {{
@@ -230,12 +232,14 @@ pub(super) fn decode_direct_row(
         decode_step!(out, pix(rp2, col + 2), pix(rp1, col + 3));
     }
 
-    zp.a = a;
-    zp.c = c;
-    zp.fence = fence;
-    zp.bit_buf = bit_buf;
-    zp.bit_count = bit_count;
-    zp.pos = pos;
+    zp.set_state(djvu_zp::ZpState {
+        a,
+        c,
+        fence,
+        bit_buf,
+        bit_count,
+        pos,
+    });
 }
 
 /// Decode one row of a refinement-mode JB2 bitmap with inline ZP arithmetic.
@@ -262,13 +266,15 @@ pub(super) fn decode_ref_row(
 ) {
     use djvu_zp::tables::{LPS_NEXT, MPS_NEXT, PROB, THRESHOLD};
 
-    let mut a: u32 = zp.a;
-    let mut c: u32 = zp.c;
-    let mut fence: u32 = zp.fence;
-    let mut bit_buf = zp.bit_buf;
-    let mut bit_count = zp.bit_count;
-    let data = zp.data;
-    let mut pos = zp.pos;
+    let djvu_zp::ZpState {
+        mut a,
+        mut c,
+        mut fence,
+        mut bit_buf,
+        mut bit_count,
+        mut pos,
+    } = zp.state();
+    let data = zp.input();
 
     macro_rules! read_byte {
         () => {{
@@ -364,12 +370,14 @@ pub(super) fn decode_ref_row(
         m_r0 = ((m_r0 << 1) & 0b111) | pix_row(mbm_r0, col + col_shift + 2);
     }
 
-    zp.a = a;
-    zp.c = c;
-    zp.fence = fence;
-    zp.bit_buf = bit_buf;
-    zp.bit_count = bit_count;
-    zp.pos = pos;
+    zp.set_state(djvu_zp::ZpState {
+        a,
+        c,
+        fence,
+        bit_buf,
+        bit_count,
+        pos,
+    });
 }
 
 /// Pack one decoded row (1 byte per pixel, 0 or 1) into packed Jbm storage
