@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797354767964,
+  "lastUpdate": 1797375703244,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28648,6 +28648,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 49323000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2172fbe202cf303a63ddbe5bb9807d206afbf808",
+          "message": "feat(api)!: keep the zip crate out of the CBZ and EPUB API (#1047)\n\n* feat(api)!: keep the zip crate out of the CBZ and EPUB API\n\nRow C1 of docs/api-review-1.0.md. CbzError::Zip and EpubError::Zip carried zip::result::ZipError, and cbz::write_pages* took a zip::ZipWriter, so the next major release of zip would be a breaking release of djvu-rs.\n\n- CbzError::Zip and EpubError::Zip carry the opaque export_control::ZipWriteError.\n- A failure of the output sink is always the Io variant.\n- cbz::write_pages and write_pages_with_observer are private; the new cbz::djvu_to_cbz_writer_with_observer takes the sink itself and closes the archive when the observer cancels, as the EPUB writer does.\n\nBREAKING CHANGE: CbzError::Zip and EpubError::Zip carry export_control::ZipWriteError, and From<zip::result::ZipError> is gone for both enums. cbz::write_pages and cbz::write_pages_with_observer are removed; use cbz::djvu_to_cbz_writer or cbz::djvu_to_cbz_writer_with_observer.\n\n* docs(api-review): record the C1 pull request",
+          "timestamp": "2026-12-16T00:39:02+02:00",
+          "tree_id": "4893b421c05813a763625ef55dd362619ad239eb",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/2172fbe202cf303a63ddbe5bb9807d206afbf808"
+        },
+        "date": 1797375700718,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 101000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 5320000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 35155000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 33235000,
             "range": "± 0",
             "unit": "ns/iter"
           }
