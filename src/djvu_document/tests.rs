@@ -1159,12 +1159,21 @@ fn page_byte_range_out_of_range() {
     assert!(doc.page_byte_range(99).is_none());
 }
 
+/// Map a checked-in test asset.
+#[cfg(feature = "mmap")]
+fn open_mmap(path: &std::path::Path) -> MmapDocument {
+    // SAFETY: the test assets are checked-in files; no test writes to them.
+    #[allow(unsafe_code)]
+    let doc = unsafe { MmapDocument::open(path) };
+    doc.expect("mmap open should succeed")
+}
+
 /// MmapDocument opens a file and parses identically to in-memory parse.
 #[test]
 #[cfg(feature = "mmap")]
 fn mmap_document_matches_parse() {
     let path = assets_path().join("chicken.djvu");
-    let mmap_doc = MmapDocument::open(&path).expect("mmap open should succeed");
+    let mmap_doc = open_mmap(&path);
     let data = std::fs::read(&path).expect("read should succeed");
     let mem_doc = DjVuDocument::parse(&data).expect("parse should succeed");
 
@@ -1220,7 +1229,10 @@ fn chunk_ids_returns_nonempty_for_djvu() {
 #[cfg(feature = "mmap")]
 fn mmap_open_indirect_on_bundled_doc_succeeds() {
     let path = assets_path().join("chicken.djvu");
-    let doc = MmapDocument::open_indirect(&path).expect("open_indirect should work on bundled");
+    // SAFETY: a checked-in test asset; no test writes to it.
+    #[allow(unsafe_code)]
+    let doc = unsafe { MmapDocument::open_indirect(&path) }
+        .expect("open_indirect should work on bundled");
     assert!(doc.page_count() > 0);
 }
 
@@ -1228,7 +1240,7 @@ fn mmap_open_indirect_on_bundled_doc_succeeds() {
 #[cfg(feature = "mmap")]
 fn mmap_document_method_and_deref_are_reachable() {
     let path = assets_path().join("chicken.djvu");
-    let mmap_doc = MmapDocument::open(&path).expect("mmap open should succeed");
+    let mmap_doc = open_mmap(&path);
     // document() accessor (line 1128-1129)
     assert!(mmap_doc.document().page_count() > 0);
     // Deref to &DjVuDocument (lines 1146-1147)
@@ -1243,7 +1255,7 @@ fn mmap_document_method_and_deref_are_reachable() {
 #[cfg(all(feature = "mmap", unix))]
 fn mmap_advise_page_willneed_in_range_and_out_of_range() {
     let path = assets_path().join("chicken.djvu");
-    let mmap_doc = MmapDocument::open(&path).expect("mmap open should succeed");
+    let mmap_doc = open_mmap(&path);
     mmap_doc
         .advise_page_willneed(0)
         .expect("advise on page 0 should not error");
@@ -1262,7 +1274,7 @@ fn mmap_advise_page_willneed_in_range_and_out_of_range() {
 #[cfg(feature = "mmap")]
 fn mmap_into_document_pages_still_render_after_wrapper_dropped() {
     let path = assets_path().join("chicken.djvu");
-    let mmap_doc = MmapDocument::open(&path).expect("mmap open should succeed");
+    let mmap_doc = open_mmap(&path);
     let doc = mmap_doc.into_document();
     let page = doc.page(0).expect("page 0 should exist");
     let pm = crate::djvu_render::render_pixmap(
@@ -1287,7 +1299,7 @@ fn mmap_into_document_pages_still_render_after_wrapper_dropped() {
 #[cfg(all(feature = "mmap", feature = "parallel"))]
 fn prefetch_page_warms_cache_and_ignores_out_of_range() {
     let path = assets_path().join("chicken.djvu");
-    let mmap_doc = MmapDocument::open(&path).expect("mmap open should succeed");
+    let mmap_doc = open_mmap(&path);
     let doc = Arc::new(mmap_doc.into_document());
 
     doc.prefetch_page(9_999); // out of range: must not panic

@@ -865,6 +865,46 @@ C callers, turns the feature on:
 djvu-rs = { version = "1", features = ["ffi"] }
 ```
 
+### `MmapDocument::open` and `open_indirect` are `unsafe`
+
+These functions map the file into memory. If any process changes or
+truncates the file while the mapping is alive, the behaviour is undefined.
+The compiler cannot check that, so the two functions are now `unsafe`: the
+caller makes the promise. The mapping lives as long as the `MmapDocument`,
+and as long as a `DjVuDocument` taken out of it with `into_document`.
+
+Before:
+
+```rust,ignore
+let doc = MmapDocument::open("book.djvu")?;
+```
+
+After:
+
+```rust
+# #[cfg(feature = "mmap")]
+# mod after {
+use djvu_rs::{DocError, djvu_document::MmapDocument};
+
+pub fn open_book() -> Result<MmapDocument, DocError> {
+    // SAFETY: nothing writes to book.djvu while the document is open.
+    unsafe { MmapDocument::open("book.djvu") }
+}
+# }
+```
+
+If you cannot make that promise, read the file into memory. This needs no
+`unsafe` and no `mmap` feature:
+
+```rust
+use djvu_rs::DjVuDocument;
+
+pub fn open_book() -> Result<DjVuDocument, Box<dyn std::error::Error>> {
+    let data = std::fs::read("book.djvu")?;
+    Ok(DjVuDocument::parse(&data)?)
+}
+```
+
 ### The `jpeg` feature is removed
 
 The feature enabled nothing that `std` does not already enable: JPEG

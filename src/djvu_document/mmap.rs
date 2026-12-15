@@ -14,10 +14,19 @@ use super::*;
 /// # Safety contract
 ///
 /// **The underlying file must not be modified or truncated while the mapping is
-/// alive.**  Mutating a memory-mapped file is undefined behaviour on most
-/// platforms (SIGBUS on Linux/macOS, access violation on Windows).  The caller
-/// is responsible for ensuring file immutability for the lifetime of this
-/// struct.
+/// alive**, by this process or by any other.  A change to a mapped file is
+/// undefined behaviour: the bytes behind a `&[u8]` change, and a truncated
+/// file faults on access (SIGBUS on Linux/macOS, access violation on Windows).
+/// The compiler cannot check this, so [`MmapDocument::open`] and
+/// [`MmapDocument::open_indirect`] are `unsafe`: the caller promises that the
+/// file stays unchanged.
+///
+/// The mapping lives as long as this struct **and** as long as any
+/// [`DjVuDocument`] taken out of it with [`MmapDocument::into_document`]: the
+/// pages of a bundled document read their bytes from the mapping on demand.
+///
+/// If you cannot make that promise, read the file with `std::fs::read` and
+/// call [`DjVuDocument::parse`].
 ///
 /// Requires the `mmap` feature flag.
 #[cfg(feature = "mmap")]
@@ -41,22 +50,25 @@ pub struct MmapDocument {
 impl MmapDocument {
     /// Open a DjVu file via memory-mapped I/O.
     ///
-    /// # Safety contract
+    /// # Safety
     ///
-    /// The file at `path` **must not be modified or truncated** while the
-    /// returned `MmapDocument` is alive.  See the struct-level documentation
-    /// for details.
+    /// The file at `path` must not be modified or truncated, by this process
+    /// or by any other, while the returned `MmapDocument` is alive, and while
+    /// any [`DjVuDocument`] taken out of it with
+    /// [`MmapDocument::into_document`] is alive.  See the struct-level
+    /// documentation for details.
     ///
     /// # Errors
     ///
     /// Returns `DocError::Io` if the file cannot be opened or mapped, or any
     /// parse error from [`DjVuDocument::parse`].
-    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, DocError> {
+    #[allow(unsafe_code)]
+    pub unsafe fn open(path: impl AsRef<std::path::Path>) -> Result<Self, DocError> {
         let file = std::fs::File::open(path.as_ref())?;
 
-        // SAFETY: The caller guarantees the file is not modified while mapped.
+        // SAFETY: the caller guarantees the file is not modified while mapped
+        // (this function's own safety contract).
         // memmap2::Mmap provides a &[u8] view of the file contents.
-        #[allow(unsafe_code)]
         let mmap = unsafe { memmap2::Mmap::map(&file) }?;
 
         // Move the mapping into the shared backing; bundled pages read from it
@@ -82,14 +94,26 @@ impl MmapDocument {
     /// For indirect DJVM documents, component files named in the DIRM are
     /// resolved relative to the directory containing `path`.
     ///
-    /// # Safety contract
+    /// Only the file at `path` is mapped. The component files are read into
+    /// memory, so the contract below does not cover them.
     ///
-    /// The file at `path` **must not be modified or truncated** while the
-    /// returned `MmapDocument` is alive.
-    pub fn open_indirect(path: impl AsRef<std::path::Path>) -> Result<Self, DocError> {
+    /// # Safety
+    ///
+    /// The file at `path` must not be modified or truncated, by this process
+    /// or by any other, while the returned `MmapDocument` is alive, and while
+    /// any [`DjVuDocument`] taken out of it with
+    /// [`MmapDocument::into_document`] is alive.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DocError::Io` if the file cannot be opened or mapped, or any
+    /// parse error from [`DjVuDocument::parse_from_dir`].
+    #[allow(unsafe_code)]
+    pub unsafe fn open_indirect(path: impl AsRef<std::path::Path>) -> Result<Self, DocError> {
         let path = path.as_ref();
         let file = std::fs::File::open(path)?;
-        #[allow(unsafe_code)]
+        // SAFETY: the caller guarantees the file is not modified while mapped
+        // (this function's own safety contract).
         let mmap = unsafe { memmap2::Mmap::map(&file) }?;
 
         let base_dir = path
