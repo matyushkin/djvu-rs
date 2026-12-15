@@ -218,13 +218,16 @@ fn decode_mtf_phase(
     use djvu_zp::tables::{LPS_NEXT, MPS_NEXT, PROB, THRESHOLD};
 
     // ── Extract ZP state into locals ─────────────────────────────────────────
-    let mut a = zp.a;
-    let mut c = zp.c;
+    let djvu_zp::ZpState {
+        mut a,
+        mut c,
+        fence: _,
+        mut bit_buf,
+        mut bit_count,
+        mut pos,
+    } = zp.state();
     let mut fence = c.min(0x7fff); // same invariant as zp.fence
-    let mut bit_buf = zp.bit_buf;
-    let mut bit_count = zp.bit_count;
-    let data = zp.data;
-    let mut pos = zp.pos;
+    let data = zp.input();
 
     // ── ZP helper macros ──────────────────────────────────────────────────────
     macro_rules! read_byte {
@@ -466,12 +469,14 @@ fn decode_mtf_phase(
     }
 
     // ── Write ZP state back ───────────────────────────────────────────────────
-    zp.a = a;
-    zp.c = c;
-    zp.fence = fence;
-    zp.bit_buf = bit_buf;
-    zp.bit_count = bit_count;
-    zp.pos = pos;
+    zp.set_state(djvu_zp::ZpState {
+        a,
+        c,
+        fence,
+        bit_buf,
+        bit_count,
+        pos,
+    });
 
     let marker_pos = marker_at.ok_or(BzzError::MissingMarker)?;
     Ok((bwt_data, marker_pos))

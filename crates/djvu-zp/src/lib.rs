@@ -39,6 +39,9 @@
 
 #[cfg(feature = "std")]
 pub mod encoder;
+/// The ZP probability tables, for the inlined decode loops of the workspace
+/// codec crates. Not part of the stable API.
+#[doc(hidden)]
 pub mod tables;
 
 use tables::{LPS_NEXT, MPS_NEXT, PROB, THRESHOLD};
@@ -64,17 +67,17 @@ pub enum ZpError {
 /// the current MPS; the remaining bits encode the probability state.
 pub struct ZpDecoder<'a> {
     /// Current interval width register (16-bit value held in low 16 bits).
-    pub a: u32,
+    a: u32,
     /// Current code (value within the interval) register (16-bit value held in low 16 bits).
-    pub c: u32,
+    c: u32,
     /// Cached upper bound for the fast decode path (= min(c, 0x7fff)).
-    pub fence: u32,
+    fence: u32,
     /// Bit buffer for feeding bits into the code register.
-    pub bit_buf: u32,
+    bit_buf: u32,
     /// Number of valid bits remaining in `bit_buf`.
-    pub bit_count: i32,
+    bit_count: i32,
     /// Compressed input bytes.
-    pub data: &'a [u8],
+    data: &'a [u8],
     /// Current read position within `data`.
     ///
     /// Advances by one for every byte the coder consumes, **including synthetic
@@ -84,6 +87,31 @@ pub struct ZpDecoder<'a> {
     /// Every byte reader (this struct's `read_byte` and the
     /// inlined hot-path readers in djvu-jb2 / djvu-iw44 / djvu-bzz) advances `pos`
     /// the same way, so the overshoot is consistent regardless of which path read.
+    pos: usize,
+}
+
+/// The registers of a [`ZpDecoder`], for the inlined decode loops of the
+/// workspace codec crates (djvu-jb2, djvu-iw44, djvu-bzz).
+///
+/// Not part of the stable API: a loop takes the registers with
+/// [`ZpDecoder::state`], keeps them in locals, and writes them back with
+/// [`ZpDecoder::set_state`]. A wrong value makes the decoder return wrong
+/// bits; it cannot cause memory unsafety.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct ZpState {
+    /// Interval width register.
+    pub a: u32,
+    /// Code register.
+    pub c: u32,
+    /// Upper bound for the fast decode path (`min(c, 0x7fff)`).
+    pub fence: u32,
+    /// Bit buffer that feeds the code register.
+    pub bit_buf: u32,
+    /// Number of valid bits in `bit_buf`.
+    pub bit_count: i32,
+    /// Read position in the input, counting synthetic `0xFF` bytes past its
+    /// end (see [`ZpDecoder::synthetic_bytes`]).
     pub pos: usize,
 }
 
@@ -199,6 +227,40 @@ impl<'a> ZpDecoder<'a> {
         }
     }
 
+    /// The registers, for an inlined decode loop of a workspace codec crate.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn state(&self) -> ZpState {
+        ZpState {
+            a: self.a,
+            c: self.c,
+            fence: self.fence,
+            bit_buf: self.bit_buf,
+            bit_count: self.bit_count,
+            pos: self.pos,
+        }
+    }
+
+    /// Write back the registers that an inlined decode loop advanced.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn set_state(&mut self, state: ZpState) {
+        self.a = state.a;
+        self.c = state.c;
+        self.fence = state.fence;
+        self.bit_buf = state.bit_buf;
+        self.bit_count = state.bit_count;
+        self.pos = state.pos;
+    }
+
+    /// The compressed input, for an inlined decode loop of a workspace codec
+    /// crate.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn input(&self) -> &'a [u8] {
+        self.data
+    }
+
     /// Returns `true` once all real input bytes have been consumed.
     ///
     /// After exhaustion the coder returns `0xFF` bytes indefinitely, producing
@@ -210,7 +272,7 @@ impl<'a> ZpDecoder<'a> {
 
     /// Number of synthetic `0xFF` bytes emitted past the end of the real input.
     ///
-    /// Computed as the overshoot of [`pos`](Self::pos) beyond `data.len()`. Every
+    /// Computed as the overshoot of the read position beyond the input length. Every
     /// byte reader — this struct's `read_byte` and the inlined
     /// hot-path readers in djvu-jb2 / djvu-iw44 / djvu-bzz — advances `pos` past
     /// the end of `data` on each post-EOF read, so this is the true total across
@@ -348,6 +410,44 @@ mod tests {
             "spinning should exceed the slack, got {}",
             zp4.synthetic_bytes()
         );
+    }
+
+    /// An inlined decode loop takes the registers with `state`, and gives
+    /// them back with `set_state`. The decoder must then continue exactly
+    /// where a plain `decode_bit` sequence would be.
+    #[test]
+    fn state_round_trip_keeps_the_decode_position() {
+        let data: [u8; 24] = core::array::from_fn(|i| (i as u8).wrapping_mul(37) ^ 0x5a);
+        let mut plain = ZpDecoder::new(&data).unwrap();
+        let mut handed = ZpDecoder::new(&data).unwrap();
+        assert_eq!(handed.input(), &data[..]);
+
+        let (mut ctx_plain, mut ctx_handed) = (0u8, 0u8);
+        for step in 0..300 {
+            if step % 7 == 0 {
+                let state = handed.state();
+                handed.set_state(state);
+            }
+            assert_eq!(
+                plain.decode_bit(&mut ctx_plain),
+                handed.decode_bit(&mut ctx_handed),
+                "bit {step}"
+            );
+        }
+        assert_eq!(plain.synthetic_bytes(), handed.synthetic_bytes());
+    }
+
+    /// `set_state` is the only way a workspace loop reports how far it read:
+    /// the position it writes back drives `is_exhausted` and `synthetic_bytes`.
+    #[test]
+    fn set_state_position_drives_the_exhaustion_counters() {
+        let data = [0u8; 8];
+        let mut dec = ZpDecoder::new(&data).unwrap();
+        let mut state = dec.state();
+        state.pos = data.len() + 3;
+        dec.set_state(state);
+        assert!(dec.is_exhausted());
+        assert_eq!(dec.synthetic_bytes(), 3);
     }
 
     #[test]

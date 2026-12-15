@@ -963,6 +963,24 @@ The feature enabled nothing that `std` does not already enable: JPEG
 backgrounds are decoded with the default features, as before. Remove
 `"jpeg"` from the feature list.
 
+### `djvu_zp::ZpDecoder` registers are private
+
+This change is for code that uses the `djvu-zp` crate directly. The
+fields of `ZpDecoder` (`a`, `c`, `fence`, `bit_buf`, `bit_count`, `data`,
+`pos`) were public, so that the JB2, IW44 and BZZ decode loops could keep
+them in local variables. They are now private: a wrong value written to
+one of them made the decoder return wrong bits without an error.
+
+Decode through the methods: `decode_bit`, `decode_passthrough` and
+`decode_passthrough_iw44`. Read the position through `is_exhausted` and
+`synthetic_bytes`.
+
+`djvu_zp::tables`, `ZpEncoder::encode_bit_inline`, `ZpEncoder::encode_run`
+and `ZpEncoder::bytes_written` are now `#[doc(hidden)]`. They still
+compile, but they are internal to the workspace and can change in any
+release (see "Hidden items" in [API compatibility](api-compatibility.md)).
+Use `ZpEncoder::encode_bit`: it writes the same bytes.
+
 ### The `wasm` module is hidden from the Rust API
 
 `djvu_rs::wasm` exists to be compiled by `wasm-bindgen` into the npm
