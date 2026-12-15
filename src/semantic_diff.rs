@@ -13,6 +13,7 @@ use crate::text::{TextZone, TextZoneKind};
 
 /// Per-plane comparison status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlaneStatus {
     /// The plane is semantically identical in both documents.
     Match,

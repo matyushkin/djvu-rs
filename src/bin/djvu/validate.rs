@@ -132,6 +132,7 @@ pub(super) fn cmd_diff(
                     "status": match plane.status {
                         djvu_rs::semantic_diff::PlaneStatus::Match => "match",
                         djvu_rs::semantic_diff::PlaneStatus::Diverge => "diverge",
+                        _ => "unknown",
                     },
                     "details": plane.details,
                 })
@@ -154,6 +155,12 @@ pub(super) fn cmd_diff(
                 }
                 djvu_rs::semantic_diff::PlaneStatus::Diverge => {
                     println!("{}: diverge", plane.plane);
+                    for detail in &plane.details {
+                        println!("  {detail}");
+                    }
+                }
+                _ => {
+                    println!("{}: unknown", plane.plane);
                     for detail in &plane.details {
                         println!("  {detail}");
                     }

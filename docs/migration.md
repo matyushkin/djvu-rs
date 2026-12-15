@@ -779,7 +779,9 @@ The data structs stay as they were, and a struct literal still builds them:
 
 ### A `match` on an options enum needs a `_` arm
 
-These enums are `#[non_exhaustive]`. A `match` on one of them outside its
+These enums are `#[non_exhaustive]`. (`ComponentKind` and `PlaneStatus` joined
+the list after 1.0.0-rc.2: DIRM has a shared-annotation kind that
+`ComponentKind` does not name yet.) A `match` on one of them outside its
 crate needs a `_` arm. Naming a variant to build a value did not change.
 
 | Module | Enums |
@@ -795,7 +797,8 @@ crate needs a `_` arm. Naming a variant to build a value did not change.
 | `optimizer` | `OptimizationPreset` |
 | `editor` | `EditOperation`, `EditOperationKind`, `EditTarget` |
 | `djvm` | `UnreachablePolicy`, `DjvmSpool` |
-| crate root | `ComponentNodeKind`, `ThumbnailStrategy` |
+| crate root | `ComponentNodeKind`, `ThumbnailStrategy`, `ComponentKind` |
+| `semantic_diff` | `PlaneStatus` |
 
 Before:
 
@@ -831,7 +834,7 @@ fn label(severity: Severity) -> &'static str {
 
 These enums stay exhaustive, because the DjVu format or plain geometry
 closes them: `TextZoneKind`, `Rotation`, `UserRotation`,
-`annotation::Shape`, `ComponentKind`, `PlaneStatus` and `iff::Chunk`.
+`annotation::Shape` and `iff::Chunk`.
 
 ### The module names `bzz_new` and `iw44_new` are removed
 
