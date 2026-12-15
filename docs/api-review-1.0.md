@@ -58,7 +58,7 @@ should land. *Status* is filled in as pull requests merge.
 
 | # | Item | Change | Status |
 |---|------|--------|--------|
-| D1 | `djvu_zp::ZpDecoder` public registers; `djvu_zp::tables`; `ZpEncoder::{encode_bit_inline, encode_run, bytes_written}`. | Private fields + `#[doc(hidden)]` state save/restore for jb2/iw44 loops; hide the rest. | |
+| D1 | `djvu_zp::ZpDecoder` public registers; `djvu_zp::tables`; `ZpEncoder::{encode_bit_inline, encode_run, bytes_written}`. | Private fields + `#[doc(hidden)]` state save/restore for jb2/iw44 loops; hide the rest. | #1048 |
 | D2 | `DjVuPage::{find_chunk, find_chunks}` (hidden deprecated aliases), `decoded_bg44/_partial/_mask/_fg44`, `extract_mask_indexed`; `djvu_jb2::decode_indexed`. | `pub(crate)` / `#[doc(hidden)]`. | |
 | D3 | `validate::{check_document_limits, validate_planned_output}`, `text::MAX_ZONE_DEPTH`, `optimizer::{ProgressHook, CancelHook}`. | `pub(crate)`. | |
 | D4 | `djvu_mut::DjVuDocumentMut::{replace_leaf, remove_leaf, chunk_at_path, root_child_count}`; `IndirectRewritePlan`, `RewriteItem`, `from_indirect_resolved`. | Behind `experimental`. | |
