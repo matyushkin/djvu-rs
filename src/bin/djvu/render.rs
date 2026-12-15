@@ -269,9 +269,8 @@ pub(super) fn render_cbz(
         .with_pages(pages);
 
     write_atomic_with(output, |file| {
-        let mut zip = zip::ZipWriter::new(file);
-        djvu_rs::cbz::write_pages(&mut zip, &doc, &opts)?;
-        zip.finish()?.sync_all()?;
+        djvu_rs::cbz::djvu_to_cbz_writer(&doc, &opts, &file)?;
+        file.sync_all()?;
         Ok(())
     })
 }

@@ -26,3 +26,43 @@ pub trait ExportObserver {
 pub struct NoOpObserver;
 
 impl ExportObserver for NoOpObserver {}
+
+/// The ZIP writer failed while it wrote a CBZ or EPUB archive.
+///
+/// Carried by [`CbzError::Zip`](crate::cbz::CbzError::Zip) and
+/// [`EpubError::Zip`](crate::epub::EpubError::Zip). The type is opaque so
+/// that the ZIP library the crate uses stays out of the public API: its
+/// [`Display`](std::fmt::Display) gives the library's message, and
+/// [`source`](std::error::Error::source) returns the library's own error.
+///
+/// A failure of the output sink is not reported here: it is the `Io` variant
+/// of the same error enum.
+#[cfg(any(feature = "cbz", feature = "epub"))]
+#[derive(Debug)]
+pub struct ZipWriteError(Box<dyn std::error::Error + Send + Sync + 'static>);
+
+#[cfg(any(feature = "cbz", feature = "epub"))]
+impl ZipWriteError {
+    /// Sort a `zip` error: a failure of the sink stays an [`std::io::Error`]
+    /// (`Err`), every other failure becomes the opaque type (`Ok`).
+    pub(crate) fn split(error: zip::result::ZipError) -> Result<Self, std::io::Error> {
+        match error {
+            zip::result::ZipError::Io(io) => Err(io),
+            other => Ok(Self(Box::new(other))),
+        }
+    }
+}
+
+#[cfg(any(feature = "cbz", feature = "epub"))]
+impl std::fmt::Display for ZipWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+#[cfg(any(feature = "cbz", feature = "epub"))]
+impl std::error::Error for ZipWriteError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.0)
+    }
+}
