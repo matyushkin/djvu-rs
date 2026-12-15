@@ -487,7 +487,7 @@ where
             return f(&ctx, 0);
         }
     };
-    let plane = (image.width, image.height);
+    let plane = (image.width(), image.height());
     let page_dims = (page.width() as u32, page.height() as u32);
     let full = (opts.width, opts.height);
     let template = CompositeContext::from_layers(

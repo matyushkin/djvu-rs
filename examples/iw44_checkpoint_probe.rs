@@ -116,7 +116,7 @@ fn main() {
         // Retained-bytes estimate: coefficient planes are full-size i16 after
         // chunk 0 (PlaneDecoder allocates up front) — measure via the image
         // dims: Y (w*h*2) + 2 chroma planes (full res per CARTE_CHROMA_HEADER).
-        let (w, h) = (ckpt.width as usize, ckpt.height as usize);
+        let (w, h) = (ckpt.width() as usize, ckpt.height() as usize);
         let ckpt_bytes = w * h * 2 * 3;
         println!(
             "{path}: chunks={} cold={:.2}ms resume={:.2}ms ({:+.1}%) clone={:.2}ms ckpt≈{:.1}MB identical={}",

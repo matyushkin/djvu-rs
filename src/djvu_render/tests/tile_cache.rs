@@ -480,12 +480,12 @@ fn decoded_bg44_is_populated_after_render() {
         .decoded_bg44()
         .expect("cache should be populated after render");
     assert_eq!(
-        cached.width,
+        cached.width(),
         page.width() as u32,
         "cached bg44 width must equal page width"
     );
     assert_eq!(
-        cached.height,
+        cached.height(),
         page.height() as u32,
         "cached bg44 height must equal page height"
     );

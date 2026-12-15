@@ -109,7 +109,7 @@ fn iw44_decode_first_chunk_boy() {
     let mut img = Iw44Image::new();
     img.decode_chunk(bg44.data)
         .expect("first BG44 must decode without error");
-    assert!(img.width > 0 && img.height > 0);
+    assert!(img.width() > 0 && img.height() > 0);
 }
 
 /// Decoding all BG44 chunks and calling to_rgb() must produce a valid RGBA pixmap.

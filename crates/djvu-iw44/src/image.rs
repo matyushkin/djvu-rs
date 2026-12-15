@@ -24,10 +24,10 @@ use super::*;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Iw44Image {
-    /// Luma plane dimensions (pixels, before subsampling).
-    pub width: u32,
-    /// Luma plane dimensions (pixels, before subsampling).
-    pub height: u32,
+    /// Luma plane width (pixels, before subsampling).
+    pub(super) width: u32,
+    /// Luma plane height (pixels, before subsampling).
+    pub(super) height: u32,
     /// `true` for color (YCbCr) images, `false` for grayscale.
     pub(super) is_color: bool,
     /// Number of Y slices decoded before chroma decoding starts.
@@ -97,6 +97,20 @@ impl Iw44Image {
             cslice: 0,
             next_serial: 0,
         }
+    }
+
+    /// Width of the picture in pixels, as its first chunk declares it.
+    ///
+    /// `0` until the first chunk is decoded.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Height of the picture in pixels, as its first chunk declares it.
+    ///
+    /// `0` until the first chunk is decoded.
+    pub fn height(&self) -> u32 {
+        self.height
     }
 
     /// Returns the (width, height) of the Cb chroma plane as allocated.

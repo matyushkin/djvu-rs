@@ -91,6 +91,22 @@ fn decode_gray(chunks: &[Vec<u8>]) -> GrayPixmap {
     img.to_rgb().unwrap().to_gray8()
 }
 
+/// `width()` and `height()` are the only way to read the picture size from
+/// outside the crate: zero before the first chunk, the declared size after.
+#[test]
+fn dimension_accessors_report_the_declared_size() {
+    let mut img = Iw44Image::new();
+    assert_eq!((img.width(), img.height()), (0, 0));
+
+    let src = make_pixmap(10, 8, |x, y| ((x * 25) as u8, (y * 32) as u8, 128));
+    let chunks = encode_iw44_color(&src, &Iw44EncodeOptions::default());
+    img.decode_chunk(&chunks[0]).unwrap();
+    assert_eq!((img.width(), img.height()), (10, 8));
+
+    let rgb = img.to_rgb().unwrap();
+    assert_eq!((rgb.width, rgb.height), (img.width(), img.height()));
+}
+
 /// Colour noise over a slow gradient: every band of the transform carries
 /// energy, so a halo one row too short shows up as a differing coefficient.
 fn noisy_pixmap(w: u32, h: u32) -> Pixmap {

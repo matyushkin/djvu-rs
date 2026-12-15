@@ -91,7 +91,7 @@ should land. *Status* is filled in as pull requests merge.
 | F2 | `semantic_diff::PlaneStatus`, `ComponentKind` are listed as closed but are not (`ComponentKind` has no shared-annotation kind). | `#[non_exhaustive]`; update the closed list in §1. | #1044 |
 | F3 | `Copy` on growing options: `ParseOptions`, `CacheBudgetOptions`, `Iw44EncodeOptions`, `Jb2EncodeOptions`, `IngestPolicy`. | Drop `Copy`. | |
 | F4 | `Iw44EncodeOptions::chroma_half` is a documented no-op; `ValidateOptions::strict` is a no-op. | Remove. | |
-| F5 | `Iw44Image::{width, height}` are writable public fields that `to_rgb` relies on. | Private + accessors. | |
+| F5 | `Iw44Image::{width, height}` are writable public fields that `to_rgb` relies on. | Private + accessors. | #1049 |
 | F6 | `PageMut::{set_annotations, remove_text_layer, remove_annotations}` return `()`, the other setters `Result`. | Return `Result`. | |
 | F7 | `OptimizationRequest::max_ssim_loss: f32`, reported values `f64`. | `f64`. | |
 | F8 | `PageInfo` drops the INFO version. | Add `version` now or never. | |

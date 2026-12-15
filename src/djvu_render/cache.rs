@@ -441,15 +441,15 @@ pub(super) fn decode_bg44_partial(page: &DjVuPage) -> Option<Iw44Image> {
     if img.decode_chunk(chunks[0]).is_err() {
         return None;
     }
-    if img.width == 0 {
+    if img.width() == 0 {
         return None;
     }
     // Same dimension cross-check as `PageLayers::bg44`.
     if !iw44_reduction_is_legal(
         page.width() as u32,
         page.height() as u32,
-        img.width,
-        img.height,
+        img.width(),
+        img.height(),
     ) {
         return None;
     }
@@ -835,7 +835,7 @@ impl PageLayers {
                     return None;
                 }
             }
-            if img.width == 0 {
+            if img.width() == 0 {
                 return None;
             }
             // Dimension cross-check (see `iw44_reduction_is_legal`): a
@@ -847,8 +847,8 @@ impl PageLayers {
             if !iw44_reduction_is_legal(
                 page.width() as u32,
                 page.height() as u32,
-                img.width,
-                img.height,
+                img.width(),
+                img.height(),
             ) {
                 return None;
             }
