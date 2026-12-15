@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797353302902,
+  "lastUpdate": 1797354767964,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28600,6 +28600,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 38619000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "07c477c7cbc1d5128e4a729475174afa3b5f8a6d",
+          "message": "feat(api)!: make MmapDocument::open and open_indirect unsafe (#1046)\n\nBoth functions map the file into memory. A change to the file while the mapping is alive is undefined behaviour, and a safe function must not allow that. The caller now makes the promise in an unsafe block. The contract also covers a DjVuDocument taken out with into_document, whose lazy pages keep the mapping alive.\n\nBREAKING CHANGE: MmapDocument::open and MmapDocument::open_indirect are unsafe functions. Call them in an unsafe block, or read the file with std::fs::read and call DjVuDocument::parse.",
+          "timestamp": "2026-12-15T18:23:37+02:00",
+          "tree_id": "eee6b96a54299f9bb3b9ca5b2aa59eed80b144f3",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/07c477c7cbc1d5128e4a729475174afa3b5f8a6d"
+        },
+        "date": 1797354764952,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 141000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7948000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 51123000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 49323000,
             "range": "± 0",
             "unit": "ns/iter"
           }
