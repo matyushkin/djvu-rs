@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797070904622,
+  "lastUpdate": 1797353302902,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28552,6 +28552,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 33052999,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f0105f6136a1253754484550789fdc27469d2b60",
+          "message": "feat(api)!: make ComponentKind and PlaneStatus non-exhaustive (#1044)\n\n* feat(api)!: make ComponentKind and PlaneStatus non-exhaustive\n\nDIRM has a shared-annotation kind that ComponentKind does not name. Marking the enum #[non_exhaustive] lets a later 1.x release add it. PlaneStatus gets the same treatment (row F2 of docs/api-review-1.0.md).\n\nBREAKING CHANGE: a match on ComponentKind or semantic_diff::PlaneStatus outside the crate needs a wildcard arm.\n\n* docs(api-review): record the F2 pull request",
+          "timestamp": "2026-12-15T18:23:20+02:00",
+          "tree_id": "9d243c026a713af8a2ae7102922b20c684dabeae",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/f0105f6136a1253754484550789fdc27469d2b60"
+        },
+        "date": 1797353300777,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 110000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6143000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40428000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 38619000,
             "range": "± 0",
             "unit": "ns/iter"
           }
