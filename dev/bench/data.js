@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797412769492,
+  "lastUpdate": 1797414190990,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28792,6 +28792,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 38980000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "768d24092c0317016399762f7fd706895b41e101",
+          "message": "fix(cli): refuse `djvu render` option combinations it cannot honour (#1054)\n\n`djvu render` accepted --page, --dpi, --rotate and --layer with every\n--format, but dropped some of them without a message and exited 0.\n\nNow every option either takes effect or the command fails before it\nwrites any file, with a message that names the unsupported combination\n(several conflicts are listed together):\n\n- --dpi reaches the PDF and EPUB writers (PdfOptions::with_output_dpi,\n  EpubOptions::with_dpi). Without --dpi the output is unchanged.\n- --page with --format pdf|epub is refused: both always write the whole\n  document. --page and --dpi are now optional in clap so that \"not given\"\n  differs from \"--page 1\"; the documented defaults (page 1, 150 dpi) stay.\n- --rotate other than none with --format pdf|epub is refused.\n- --layer mask|foreground|background now applies --rotate (as docs/cli.md\n  already promised), through the same rotation the PNG path uses.\n- --dpi with a single layer is refused: layers are written at their\n  stored resolution.\n- A single layer with --format pdf|epub|cbz is refused: it writes a PNG.\n\nPNG and CBZ output for valid combinations is unchanged. docs/cli.md gets\na Render options table and a corrected rotation example.\n\nCloses #1050",
+          "timestamp": "2026-12-16T11:01:00+02:00",
+          "tree_id": "fb291b17530c7382902851f7fe21244a9b6ccd14",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/768d24092c0317016399762f7fd706895b41e101"
+        },
+        "date": 1797414188935,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 102000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 5365000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 36093000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 34430000,
             "range": "± 0",
             "unit": "ns/iter"
           }
