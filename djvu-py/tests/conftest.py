@@ -62,3 +62,27 @@ def watchmaker_path() -> Path:
 @pytest.fixture(scope="session")
 def boy_bytes(boy_path: Path) -> bytes:
     return boy_path.read_bytes()
+
+
+@pytest.fixture(scope="session")
+def damaged_boy_bytes(boy_path: Path) -> bytes:
+    """``boy.djvu`` with its BG44 chunk cut to 4 bytes.
+
+    The page still parses, but the IW44 background cannot decode: a strict
+    render fails and a permissive one returns a best-effort image. The
+    outer FORM length and the BG44 length are patched to match, so the file
+    stays well formed. Mirrors ``make_truncated_bg44_djvu`` in
+    ``tests/document_and_render.rs``.
+    """
+    data = boy_path.read_bytes()
+    pos = data.index(b"BG44")
+    chunk_len = int.from_bytes(data[pos + 4 : pos + 8], "big")
+    kept = 4
+    form_len = int.from_bytes(data[8:12], "big") - (chunk_len - kept)
+    return (
+        data[:8]
+        + form_len.to_bytes(4, "big")
+        + data[12 : pos + 4]
+        + kept.to_bytes(4, "big")
+        + data[pos + 8 : pos + 8 + kept]
+    )

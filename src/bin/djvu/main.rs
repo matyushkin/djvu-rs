@@ -155,6 +155,13 @@ enum Cmd {
         /// Not allowed with --format pdf or epub.
         #[arg(short, long, default_value = "none", value_enum)]
         rotate: RotateArg,
+        /// Render a page with damaged chunks as a best-effort image instead
+        /// of failing. Composite PNG only: refused with --format pdf, epub
+        /// or cbz and with --layer other than composite. Without this flag a
+        /// damaged page makes the command fail. Nothing reports what was
+        /// skipped.
+        #[arg(long)]
+        permissive: bool,
         /// Output file (single page) or directory (--all, PNG only).
         #[arg(short, long)]
         output: PathBuf,
@@ -482,8 +489,11 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             format,
             layer,
             rotate,
+            permissive,
             output,
-        } => cmd_render(&file, page, all, dpi, format, layer, rotate, &output),
+        } => cmd_render(
+            &file, page, all, dpi, format, layer, rotate, permissive, &output,
+        ),
         #[cfg(any(feature = "ocr-tesseract", feature = "ocr-onnx"))]
         Cmd::Ocr {
             file,
