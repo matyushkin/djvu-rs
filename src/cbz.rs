@@ -94,6 +94,11 @@ pub struct CbzOptions {
     /// Extra user rotation applied on top of the INFO-chunk rotation.
     pub rotation: UserRotation,
     /// 0-based page indices to export; `None` = all pages in order.
+    ///
+    /// The pages come out in the order given, and a page may appear more than
+    /// once. A page number outside the document, and an empty list, are
+    /// errors ([`CbzError::Doc`]) that the export reports before it writes a
+    /// byte.
     pub pages: Option<Vec<usize>>,
 }
 
@@ -168,7 +173,11 @@ pub fn djvu_to_cbz_writer<W: Write + Seek>(
 ///
 /// Returns [`CbzError::Cancelled`] if the observer cancels the export. The
 /// sink then holds a valid archive of the pages written before the
-/// cancellation.
+/// cancellation, or nothing when the observer cancelled before the first
+/// page.
+///
+/// Returns [`CbzError::Doc`] for a page selection that names a page outside
+/// the document or no page at all. The sink then holds nothing.
 ///
 /// Returns another [`CbzError`] if page rendering or ZIP writing fails. The
 /// sink may then contain a partial archive. The library does not clean it up
@@ -195,21 +204,48 @@ fn write_cbz<W: Write + Seek>(
     sink: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<W, CbzError> {
-    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Dpi(opts.dpi));
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Dpi(opts.dpi))?;
     let scratch = ScratchPool::default();
     job.run(
         observer,
         |page| scratch.with(|rgb| build_page_png(&page.page, page.size, opts.rotation, rgb)),
         CbzSink {
-            zip: ZipWriter::new(sink),
+            archive: Archive::Idle(sink),
             entry_opts: SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
         },
     )
 }
 
+/// The ZIP of a [`CbzSink`]: untouched until the first page arrives.
+///
+/// A [`ZipWriter`] writes its central directory when it drops, so the sink
+/// holds the output itself until it has something to write.
+enum Archive<W: Write + Seek> {
+    /// Nothing has been written to the sink.
+    Idle(W),
+    Open(Box<ZipWriter<W>>),
+    /// A write failed, which ends the run: the sink is not used again.
+    Failed,
+}
+
+impl<W: Write + Seek> Archive<W> {
+    fn open(&mut self) -> Result<&mut ZipWriter<W>, CbzError> {
+        if let Archive::Idle(_) = self {
+            let Archive::Idle(sink) = std::mem::replace(self, Archive::Failed) else {
+                unreachable!("the archive was idle a line ago");
+            };
+            *self = Archive::Open(Box::new(ZipWriter::new(sink)));
+        }
+        match self {
+            Archive::Open(zip) => Ok(&mut **zip),
+            _ => Err(std::io::Error::other("the CBZ output failed earlier").into()),
+        }
+    }
+}
+
 /// The serial half of the CBZ writer: one `page_%04d.png` entry per page.
 struct CbzSink<W: Write + Seek> {
-    zip: ZipWriter<W>,
+    archive: Archive<W>,
     entry_opts: SimpleFileOptions,
 }
 
@@ -220,23 +256,32 @@ impl<W: Write + Seek> PageSink for CbzSink<W> {
 
     fn write_page(&mut self, position: usize, png: Vec<u8>) -> Result<(), CbzError> {
         let number = position + 1;
-        self.zip
-            .start_file(format!("page_{number:04}.png"), self.entry_opts)
+        let zip = self.archive.open()?;
+        zip.start_file(format!("page_{number:04}.png"), self.entry_opts)
             .map_err(zip_error)?;
-        self.zip.write_all(&png)?;
+        zip.write_all(&png)?;
         Ok(())
     }
 
-    fn finish(self) -> Result<W, CbzError> {
-        self.zip.finish().map_err(zip_error)
+    /// A document without pages gives an empty archive.
+    fn finish(mut self) -> Result<W, CbzError> {
+        self.archive.open()?;
+        match self.archive {
+            Archive::Open(zip) => zip.finish().map_err(zip_error),
+            _ => unreachable!("`open` succeeded"),
+        }
     }
 
     /// Close the archive so the pages written before the cancellation form a
-    /// valid ZIP file, as the EPUB writer does.
+    /// valid ZIP file, as the EPUB writer does. Before the first page nothing
+    /// was written and nothing is.
     fn cancel(self) -> CbzError {
-        match self.zip.finish() {
-            Ok(_) => CbzError::Cancelled,
-            Err(error) => zip_error(error),
+        match self.archive {
+            Archive::Open(zip) => match zip.finish() {
+                Ok(_) => CbzError::Cancelled,
+                Err(error) => zip_error(error),
+            },
+            _ => CbzError::Cancelled,
         }
     }
 }
@@ -488,5 +533,104 @@ mod tests {
         let cbz = djvu_to_cbz(&doc, &opts).unwrap();
         let archive = zip::ZipArchive::new(std::io::Cursor::new(&cbz)).unwrap();
         assert_eq!(archive.len(), 2);
+    }
+
+    /// The bytes of each entry of a CBZ, by name.
+    fn entries(cbz: &[u8]) -> Vec<(String, Vec<u8>)> {
+        use std::io::Read;
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(cbz)).unwrap();
+        (0..archive.len())
+            .map(|i| {
+                let mut entry = archive.by_index(i).unwrap();
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes).unwrap();
+                (entry.name().unwrap().to_string(), bytes)
+            })
+            .collect()
+    }
+
+    fn select(doc: &DjVuDocument, pages: &[usize]) -> Vec<(String, Vec<u8>)> {
+        let opts = CbzOptions::default().with_pages(Some(pages.to_vec()));
+        entries(&djvu_to_cbz(doc, &opts).unwrap())
+    }
+
+    /// A selection gives those pages, in that order, a page twice if asked.
+    #[test]
+    fn cbz_selection_keeps_its_order_and_repeats() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let got = select(&doc, &[2, 0, 0]);
+        let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["page_0001.png", "page_0002.png", "page_0003.png"]);
+
+        let page = |index| select(&doc, &[index]).remove(0).1;
+        assert_eq!(got[0].1, page(2));
+        assert_eq!(got[1].1, page(0));
+        assert_eq!(got[2].1, page(0));
+    }
+
+    #[test]
+    fn cbz_bad_selection_writes_no_byte() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let count = doc.page_count();
+        for pages in [vec![0, count], vec![]] {
+            let mut sink = crate::export_test_support::CountingWriter::default();
+            let opts = CbzOptions::default().with_pages(Some(pages.clone()));
+            let error = djvu_to_cbz_writer(&doc, &opts, &mut sink).expect_err("must be refused");
+            match (pages.is_empty(), error) {
+                (false, CbzError::Doc(DocError::PageOutOfRange { index, count: c })) => {
+                    assert_eq!((index, c), (count, count));
+                }
+                (true, CbzError::Doc(DocError::EmptyPageSelection)) => {}
+                (_, other) => panic!("unexpected error: {other:?}"),
+            }
+            assert_eq!(sink.bytes_written(), 0);
+        }
+    }
+
+    #[test]
+    fn cbz_cancelled_before_the_first_page_writes_no_byte() {
+        let doc = load_doc("vega.djvu");
+        let mut sink = crate::export_test_support::CountingWriter::default();
+        let mut observer = RecordingObserver {
+            cancel_after: Some(0),
+            ..RecordingObserver::default()
+        };
+        let error = djvu_to_cbz_writer_with_observer(
+            &doc,
+            &CbzOptions::default(),
+            &mut sink,
+            &mut observer,
+        )
+        .expect_err("must cancel");
+        assert!(matches!(error, CbzError::Cancelled));
+        assert_eq!(sink.bytes_written(), 0);
+    }
+
+    /// After a cancellation the archive opens and holds the pages written,
+    /// which are the first of the selection.
+    #[test]
+    fn cbz_cancelled_midway_leaves_the_selected_pages_written() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let mut observer = RecordingObserver {
+            cancel_after: Some(2),
+            ..RecordingObserver::default()
+        };
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let opts = CbzOptions::default().with_pages(Some(vec![3, 1, 4]));
+        let error = djvu_to_cbz_writer_with_observer(&doc, &opts, &mut bytes, &mut observer)
+            .expect_err("must cancel");
+        assert!(matches!(error, CbzError::Cancelled));
+
+        let got = entries(bytes.get_ref());
+        let whole = select(&doc, &[3, 1, 4]);
+        assert_eq!(got, whole[..2]);
+    }
+
+    /// A document without pages gives an archive without entries.
+    #[test]
+    fn cbz_document_without_pages_gives_an_empty_archive() {
+        let doc = crate::export_test_support::document_without_pages().expect("empty bundle");
+        let cbz = djvu_to_cbz(&doc, &CbzOptions::default()).unwrap();
+        assert!(entries(&cbz).is_empty());
     }
 }

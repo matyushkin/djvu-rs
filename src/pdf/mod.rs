@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use crate::{
     annotation::Shape,
-    djvu_document::{DjVuBookmark, DjVuDocument, DjVuPage, DocError},
+    djvu_document::{DjVuDocument, DjVuPage, DocError},
     djvu_render::{self, RenderOptions},
     export_control::{ExportObserver, NoOpObserver},
     export_job::{ExportJob, PageSink, PageSize},
@@ -143,6 +143,17 @@ pub struct PdfOptions {
     /// Pages where the stencil is skipped (multi-colour FG44), photo-only
     /// pages, and bilevel pages fall back to the default path unchanged.
     pub mrc: bool,
+
+    /// 0-based page indices to export; `None` = all pages in order.
+    ///
+    /// The pages come out in the order given, and a page may appear more than
+    /// once. Bookmarks point at the first copy of their page; a bookmark
+    /// whose page is not in the output is dropped, unless a bookmark nested
+    /// under it stays, when it stays as a heading without a link.
+    ///
+    /// A page number outside the document, and an empty list, are errors
+    /// ([`PdfError::Doc`]) that the export reports before it writes a byte.
+    pub pages: Option<Vec<usize>>,
 }
 
 impl PdfOptions {
@@ -180,6 +191,13 @@ impl PdfOptions {
         self.mrc = mrc;
         self
     }
+
+    /// Sets [`pages`](Self::pages).
+    #[must_use]
+    pub fn with_pages(mut self, pages: Option<Vec<usize>>) -> Self {
+        self.pages = pages;
+        self
+    }
 }
 
 impl Default for PdfOptions {
@@ -190,6 +208,7 @@ impl Default for PdfOptions {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         }
     }
 }
@@ -203,6 +222,7 @@ impl PdfOptions {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         }
     }
 }
@@ -230,7 +250,9 @@ pub fn djvu_to_pdf_with_options(
 /// # Errors
 ///
 /// Returns `PdfError` if page rendering, text layer parsing, or writing to
-/// `sink` fails. On error the sink may contain a partial PDF; the library does
+/// `sink` fails. A page selection in [`PdfOptions::pages`] that is empty or
+/// names a page past the end gives [`PdfError::Doc`] before the first byte is
+/// written. On error the sink may contain a partial PDF; the library does
 /// not clean it up or provide atomic replacement (that policy belongs to the
 /// CLI/application layer).
 pub fn djvu_to_pdf_to_writer<W: std::io::Write>(
@@ -248,8 +270,15 @@ pub fn djvu_to_pdf_to_writer<W: std::io::Write>(
 /// render batch. Work already scheduled in the current batch may complete
 /// before the cancellation is observed.
 ///
-/// On error, `sink` may contain a partial PDF; the library does not clean it
-/// up or provide atomic replacement (that policy belongs to the CLI/application
+/// # Errors
+///
+/// An empty or out-of-range [`PdfOptions::pages`] gives [`PdfError::Doc`]
+/// before the first byte is written. If `observer` cancels the run, the
+/// function returns [`PdfError::Cancelled`]. The sink then holds nothing when
+/// no page was written yet, and otherwise a complete PDF of the pages written
+/// (page tree, catalog, outline, cross-reference table and trailer). Any other
+/// error may leave a partial PDF in `sink`; the library does not clean it up or
+/// provide atomic replacement (that policy belongs to the CLI/application
 /// layer).
 pub fn djvu_to_pdf_to_writer_with_observer<W: std::io::Write>(
     doc: &DjVuDocument,
@@ -283,38 +312,28 @@ fn djvu_to_pdf_impl<W: std::io::Write>(
     sink: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), PdfError> {
-    let mut w = PdfWriter::new(sink)?;
-
-    // Reserve IDs for catalog and pages
-    let catalog_id = w.alloc_id(); // 1
-    let pages_id = w.alloc_id(); // 2
-
-    // Reserve a font object ID
-    let font_id = w.alloc_id(); // 3
-    add_text_font(&mut w, font_id)?;
-
+    let job = ExportJob::new(
+        doc,
+        opts.pages.as_deref(),
+        PageSize::DpiNoUpscale(opts.output_dpi),
+    )?;
     // PdfWriter is not Send, so only rendering runs in parallel; objects are
     // emitted in page order.
-    let job = ExportJob::new(doc, None, PageSize::DpiNoUpscale(opts.output_dpi));
     job.run(
         observer,
         |page| render_page_data(&page.page, page.size, opts),
         PdfSink {
-            w,
             doc,
-            catalog_id,
-            pages_id,
-            font_id,
-            page_obj_ids: Vec::with_capacity(job.page_count()),
+            pages: job.pages(),
+            output: Output::Idle(sink),
         },
     )
 }
 
-/// The serial half of the PDF writer: the objects of each page, then the
-/// outline, the page tree, the catalog and the cross-reference table.
-struct PdfSink<'a, W: std::io::Write> {
+/// A PDF writer that has written its first objects, with the ids it reserved
+/// for the objects that come last.
+struct OpenPdf<W: std::io::Write> {
     w: PdfWriter<W>,
-    doc: &'a DjVuDocument,
     catalog_id: usize,
     pages_id: usize,
     font_id: usize,
@@ -322,30 +341,79 @@ struct PdfSink<'a, W: std::io::Write> {
     page_obj_ids: Vec<usize>,
 }
 
-impl<W: std::io::Write> PageSink for PdfSink<'_, W> {
-    type Page = RenderedPage;
-    type Output = ();
-    type Error = PdfError;
+/// The output of a [`PdfSink`]: untouched until the first page arrives.
+enum Output<W: std::io::Write> {
+    /// Nothing has been written to the sink.
+    Idle(W),
+    Open(OpenPdf<W>),
+    /// A write failed, which ends the run: the sink is not used again.
+    Failed,
+}
 
-    fn write_page(&mut self, _position: usize, rendered: RenderedPage) -> Result<(), PdfError> {
-        let id = emit_page_objects(&mut self.w, rendered, self.pages_id, self.font_id)?;
-        self.page_obj_ids.push(id);
-        Ok(())
+impl<W: std::io::Write> Output<W> {
+    /// The open writer. The first call writes the header and the font.
+    fn open(&mut self) -> Result<&mut OpenPdf<W>, PdfError> {
+        if let Output::Idle(_) = self {
+            let Output::Idle(sink) = std::mem::replace(self, Output::Failed) else {
+                unreachable!("the output was idle a line ago");
+            };
+            let mut w = PdfWriter::new(sink)?;
+            // Reserve the ids of the catalog, the page tree and the font.
+            let catalog_id = w.alloc_id(); // 1
+            let pages_id = w.alloc_id(); // 2
+            let font_id = w.alloc_id(); // 3
+            add_text_font(&mut w, font_id)?;
+            *self = Output::Open(OpenPdf {
+                w,
+                catalog_id,
+                pages_id,
+                font_id,
+                page_obj_ids: Vec::new(),
+            });
+        }
+        match self {
+            Output::Open(open) => Ok(open),
+            _ => Err(std::io::Error::other("the PDF output failed earlier").into()),
+        }
     }
 
-    fn finish(self) -> Result<(), PdfError> {
-        let Self {
+    /// Take the open writer out of the output.
+    fn into_open(mut self) -> Result<OpenPdf<W>, PdfError> {
+        self.open()?;
+        match self {
+            Output::Open(open) => Ok(open),
+            _ => unreachable!("`open` succeeded"),
+        }
+    }
+}
+
+/// The serial half of the PDF writer: the objects of each page, then the
+/// outline, the page tree, the catalog and the cross-reference table.
+struct PdfSink<'a, W: std::io::Write> {
+    doc: &'a DjVuDocument,
+    /// The document index of each page of the job, in output order.
+    pages: &'a [usize],
+    output: Output<W>,
+}
+
+impl<W: std::io::Write> PdfSink<'_, W> {
+    /// Write the outline, the page tree, the catalog and the cross-reference
+    /// table for the pages written so far.
+    fn close(doc: &DjVuDocument, pages: &[usize], open: OpenPdf<W>) -> Result<(), PdfError> {
+        let OpenPdf {
             mut w,
-            doc,
             catalog_id,
             pages_id,
             page_obj_ids,
             ..
-        } = self;
+        } = open;
 
-        // Build outline from bookmarks
+        // Build outline from the bookmarks whose page is in the output
         let names = crate::export_common::PageNames::from_document(doc);
-        let outline_id = build_outline(&mut w, doc.bookmarks(), &page_obj_ids, &names)?;
+        let written =
+            crate::export_outline::OutputPages::new(doc.page_count(), &pages[..page_obj_ids.len()]);
+        let items = crate::export_outline::select(doc.bookmarks(), &names, &written);
+        let outline_id = build_outline(&mut w, &items, &page_obj_ids)?;
 
         // Pages object
         let kids = page_obj_ids
@@ -371,11 +439,35 @@ impl<W: std::io::Write> PageSink for PdfSink<'_, W> {
 
         w.finish()
     }
+}
 
-    /// The sink keeps the objects written so far, without a cross-reference
-    /// table: it is not a readable PDF.
+impl<W: std::io::Write> PageSink for PdfSink<'_, W> {
+    type Page = RenderedPage;
+    type Output = ();
+    type Error = PdfError;
+
+    fn write_page(&mut self, _position: usize, rendered: RenderedPage) -> Result<(), PdfError> {
+        let open = self.output.open()?;
+        let id = emit_page_objects(&mut open.w, rendered, open.pages_id, open.font_id)?;
+        open.page_obj_ids.push(id);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), PdfError> {
+        Self::close(self.doc, self.pages, self.output.into_open()?)
+    }
+
+    /// Close the PDF over the pages written so far, so the output is a
+    /// readable file of those pages. Before the first page it writes
+    /// nothing.
     fn cancel(self) -> PdfError {
-        PdfError::Cancelled
+        match self.output {
+            Output::Open(open) => match Self::close(self.doc, self.pages, open) {
+                Ok(()) => PdfError::Cancelled,
+                Err(error) => error,
+            },
+            Output::Idle(_) | Output::Failed => PdfError::Cancelled,
+        }
     }
 }
 

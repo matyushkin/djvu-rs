@@ -29,6 +29,7 @@ use crate::{
     export_common::ScratchPool,
     export_control::{ExportObserver, NoOpObserver, ZipWriteError},
     export_job::{ExportJob, PageSink, PageSize},
+    export_outline::{LinkTarget, OutlineItem, OutputPages, Target},
     render_size::RenderSize,
     text::Rect,
 };
@@ -101,6 +102,19 @@ pub struct EpubOptions {
     /// keep the smaller (the PDF_ADAPTIVE_RASTER pattern; only one page's
     /// pair is ever live at once). Without it, `Some(q)` means JPEG always.
     pub adaptive: bool,
+    /// 0-based page indices to export; `None` = all pages in order.
+    ///
+    /// The pages come out in the order given, and a page may appear more than
+    /// once. The files are numbered by place in the output, not by page
+    /// index. The navigation document lists a bookmark only when its page is
+    /// in the output, and links it to the first copy of the page; a
+    /// bookmark without its page stays as a heading without a link when a
+    /// bookmark nested under it stays. A link inside a page to a page that
+    /// is not in the output is left out.
+    ///
+    /// A page number outside the document, and an empty list, are errors
+    /// ([`EpubError::Doc`]) that the export reports before it writes a byte.
+    pub pages: Option<Vec<usize>>,
 }
 
 impl EpubOptions {
@@ -159,6 +173,13 @@ impl EpubOptions {
         self.adaptive = adaptive;
         self
     }
+
+    /// Sets [`pages`](Self::pages).
+    #[must_use]
+    pub fn with_pages(mut self, pages: Option<Vec<usize>>) -> Self {
+        self.pages = pages;
+        self
+    }
 }
 
 impl Default for EpubOptions {
@@ -172,6 +193,7 @@ impl Default for EpubOptions {
             reflowable_text: false,
             jpeg_quality: None,
             adaptive: false,
+            pages: None,
         }
     }
 }
@@ -184,7 +206,8 @@ impl Default for EpubOptions {
 ///
 /// # Errors
 ///
-/// Returns [`EpubError`] if page rendering or ZIP writing fails.
+/// Returns [`EpubError`] if page rendering or ZIP writing fails. An empty or
+/// out-of-range [`EpubOptions::pages`] gives [`EpubError::Doc`].
 pub fn djvu_to_epub(doc: &DjVuDocument, opts: &EpubOptions) -> Result<Vec<u8>, EpubError> {
     let mut cursor = std::io::Cursor::new(Vec::new());
     djvu_to_epub_writer(doc, opts, &mut cursor)?;
@@ -200,7 +223,9 @@ pub fn djvu_to_epub(doc: &DjVuDocument, opts: &EpubOptions) -> Result<Vec<u8>, E
 ///
 /// # Errors
 ///
-/// Returns [`EpubError`] if page rendering or ZIP writing fails. On error,
+/// Returns [`EpubError`] if page rendering or ZIP writing fails. An empty or
+/// out-of-range [`EpubOptions::pages`] gives [`EpubError::Doc`] before the
+/// first byte is written. On error,
 /// `sink` may contain a partial EPUB; the library does not clean it up or
 /// provide atomic replacement (that policy belongs to the CLI/application
 /// layer).
@@ -220,66 +245,150 @@ pub fn djvu_to_epub_writer<W: Write + Seek>(
 /// render batch. Work already scheduled in the current batch may complete
 /// before the cancellation is observed.
 ///
-/// On error, `sink` may contain a partial EPUB; the library does not clean it
-/// up or provide atomic replacement (that policy belongs to the CLI/application
-/// layer).
+/// # Errors
+///
+/// Returns [`EpubError::Cancelled`] if the observer cancels the export. The
+/// sink then holds a valid EPUB of the pages written before the
+/// cancellation, or nothing when the observer cancelled before the first
+/// page.
+///
+/// On another error, `sink` may contain a partial EPUB; the library does not
+/// clean it up or provide atomic replacement (that policy belongs to the
+/// CLI/application layer).
 pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     doc: &DjVuDocument,
     opts: &EpubOptions,
     sink: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), EpubError> {
-    let mut zip = ZipWriter::new(sink);
+    // Page files are named by place in the output; the pages of the output
+    // are known before the first one is built.
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Dpi(opts.dpi))?;
 
-    // 1. mimetype — MUST be first and STORED (no compression), per EPUB spec
-    zip.start_file(
-        "mimetype",
-        SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-    )
-    .map_err(zip_error)?;
-    zip.write_all(b"application/epub+zip")?;
-
-    // 2. META-INF/container.xml
-    zip.start_file(
-        "META-INF/container.xml",
-        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )
-    .map_err(zip_error)?;
-    zip.write_all(CONTAINER_XML.as_bytes())?;
-
-    // 3. Per-page content, then the navigation and package documents.
-    //    Building a page's artifacts (render → PNG encode → text overlay →
-    //    XHTML) is independent per page and CPU-heavy; only the ZIP writing
-    //    must be serial (a single `ZipWriter`, not `Send`).
-    let job = ExportJob::new(doc, None, PageSize::Dpi(opts.dpi));
+    // Per-page content comes first, then the navigation and package
+    // documents. Building a page's artifacts (render → PNG encode → text
+    // overlay → XHTML) is independent per page and CPU-heavy; only the ZIP
+    // writing must be serial (a single `ZipWriter`, not `Send`).
     let names = crate::export_common::PageNames::from_document(doc);
+    let output_pages = OutputPages::new(doc.page_count(), job.pages());
     let scratch = ScratchPool::default();
     job.run(
         observer,
         |page| {
             scratch.with(|rgba| {
-                build_page_artifacts(&page.page, page.index, page.size, opts, &names, rgba)
+                build_page_artifacts(
+                    &page.page,
+                    page.position,
+                    page.size,
+                    opts,
+                    &names,
+                    &output_pages,
+                    rgba,
+                )
             })
         },
         EpubSink {
-            zip,
+            archive: Archive::Idle(sink),
             doc,
             opts,
             names: &names,
+            pages: job.pages(),
             image_names: Vec::with_capacity(job.page_count()),
         },
     )
 }
 
+/// The ZIP of an [`EpubSink`]: untouched until the first page arrives.
+///
+/// A [`ZipWriter`] writes its central directory when it drops, so the sink
+/// holds the output itself until it has something to write.
+enum Archive<W: Write + Seek> {
+    /// Nothing has been written to the sink.
+    Idle(W),
+    Open(Box<ZipWriter<W>>),
+    /// A write failed, which ends the run: the sink is not used again.
+    Failed,
+}
+
+impl<W: Write + Seek> Archive<W> {
+    /// The open archive. The first call writes the `mimetype` entry, which
+    /// the EPUB specification wants first and stored, and the container
+    /// document.
+    fn open(&mut self) -> Result<&mut ZipWriter<W>, EpubError> {
+        if let Archive::Idle(_) = self {
+            let Archive::Idle(sink) = std::mem::replace(self, Archive::Failed) else {
+                unreachable!("the archive was idle a line ago");
+            };
+            let mut zip = ZipWriter::new(sink);
+
+            // 1. mimetype — MUST be first and STORED (no compression), per EPUB spec
+            zip.start_file(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .map_err(zip_error)?;
+            zip.write_all(b"application/epub+zip")?;
+
+            // 2. META-INF/container.xml
+            zip.start_file(
+                "META-INF/container.xml",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .map_err(zip_error)?;
+            zip.write_all(CONTAINER_XML.as_bytes())?;
+            *self = Archive::Open(Box::new(zip));
+        }
+        match self {
+            Archive::Open(zip) => Ok(&mut **zip),
+            _ => Err(std::io::Error::other("the EPUB output failed earlier").into()),
+        }
+    }
+}
+
 /// The serial half of the EPUB writer: two entries per page, then the
 /// navigation and package documents that list every page.
 struct EpubSink<'a, W: Write + Seek> {
-    zip: ZipWriter<W>,
+    archive: Archive<W>,
     doc: &'a DjVuDocument,
     opts: &'a EpubOptions,
     names: &'a crate::export_common::PageNames,
+    /// The document index of each page of the job, in output order.
+    pages: &'a [usize],
     /// Image file name of each written page, for the package document.
     image_names: Vec<String>,
+}
+
+impl<W: Write + Seek> EpubSink<'_, W> {
+    /// Write the navigation and package documents for the pages written so
+    /// far, then close the archive.
+    fn close(&mut self) -> Result<(), EpubError> {
+        let page_count = self.image_names.len();
+        let written = OutputPages::new(self.doc.page_count(), &self.pages[..page_count]);
+        let zip = self.archive.open()?;
+
+        // 4. Navigation document
+        let nav_xhtml = build_nav(self.doc.bookmarks(), page_count, self.names, &written);
+        zip.start_file(
+            "OEBPS/nav.xhtml",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        )
+        .map_err(zip_error)?;
+        zip.write_all(nav_xhtml.as_bytes())?;
+
+        // 5. OPF package document
+        let opf = build_opf(self.opts, page_count, &self.image_names);
+        zip.start_file(
+            "OEBPS/content.opf",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        )
+        .map_err(zip_error)?;
+        zip.write_all(opf.as_bytes())?;
+
+        match std::mem::replace(&mut self.archive, Archive::Failed) {
+            Archive::Open(zip) => zip.finish().map(drop).map_err(zip_error),
+            _ => unreachable!("`open` succeeded"),
+        }
+    }
 }
 
 impl<W: Write + Seek> PageSink for EpubSink<'_, W> {
@@ -288,44 +397,26 @@ impl<W: Write + Seek> PageSink for EpubSink<'_, W> {
     type Error = EpubError;
 
     fn write_page(&mut self, _position: usize, art: PageArtifacts) -> Result<(), EpubError> {
-        write_page_artifacts(&mut self.zip, &art)?;
+        write_page_artifacts(self.archive.open()?, &art)?;
         self.image_names.push(art.img_name);
         Ok(())
     }
 
     fn finish(mut self) -> Result<(), EpubError> {
-        let page_count = self.image_names.len();
-
-        // 4. Navigation document
-        let nav_xhtml = build_nav(self.doc.bookmarks(), page_count, self.names);
-        self.zip
-            .start_file(
-                "OEBPS/nav.xhtml",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-            )
-            .map_err(zip_error)?;
-        self.zip.write_all(nav_xhtml.as_bytes())?;
-
-        // 5. OPF package document
-        let opf = build_opf(self.opts, page_count, &self.image_names);
-        self.zip
-            .start_file(
-                "OEBPS/content.opf",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-            )
-            .map_err(zip_error)?;
-        self.zip.write_all(opf.as_bytes())?;
-
-        self.zip.finish().map_err(zip_error)?;
-        Ok(())
+        self.close()
     }
 
-    /// Finish the ZIP central directory so callers can inspect the valid
-    /// partial archive produced before cancellation.
-    fn cancel(self) -> EpubError {
-        match self.zip.finish() {
-            Ok(_) => EpubError::Cancelled,
-            Err(error) => zip_error(error),
+    /// Write the navigation and package documents for the pages written so
+    /// far and finish the ZIP central directory, so callers can open the
+    /// valid partial EPUB produced before cancellation. Before the first page
+    /// it writes nothing.
+    fn cancel(mut self) -> EpubError {
+        if !matches!(self.archive, Archive::Open(_)) {
+            return EpubError::Cancelled;
+        }
+        match self.close() {
+            Ok(()) => EpubError::Cancelled,
+            Err(error) => error,
         }
     }
 }
@@ -369,12 +460,14 @@ fn write_page_artifacts<W: Write + Seek>(
 
 /// `rgba` is scratch for the page's pixels: empty, but it may keep the
 /// capacity of an earlier page (#965).
+#[allow(clippy::too_many_arguments)]
 fn build_page_artifacts(
     page: &DjVuPage,
-    index: usize,
+    position: usize,
     size: RenderSize,
     opts: &EpubOptions,
     names: &crate::export_common::PageNames,
+    output_pages: &OutputPages,
     rgba: &mut Vec<u8>,
 ) -> Result<PageArtifacts, EpubError> {
     // `size` is the page scaled to the requested output DPI. The image comes
@@ -422,7 +515,7 @@ fn build_page_artifacts(
     };
     let png_bytes = img_bytes;
 
-    let page_num = index + 1;
+    let page_num = position + 1;
     let ext = if is_jpeg { "jpg" } else { "png" };
     let img_name = format!("page_{page_num:04}.{ext}");
     let img_path = format!("OEBPS/images/{img_name}");
@@ -459,6 +552,7 @@ fn build_page_artifacts(
         &text_overlay,
         &hyperlinks,
         names,
+        output_pages,
         &reflowable,
     );
     let xhtml_path = format!("OEBPS/pages/page_{page_num:04}.xhtml");
@@ -603,6 +697,7 @@ fn build_page_xhtml(
     text_overlay: &[(f32, f32, f32, f32, String)],
     hyperlinks: &[MapArea],
     names: &crate::export_common::PageNames,
+    output_pages: &OutputPages,
     reflowable: &[String],
 ) -> String {
     let mut html = String::new();
@@ -650,7 +745,10 @@ body { margin: 0; padding: 0; }
 
     for ma in hyperlinks {
         if let Some((x, y, ww, hh)) = map_area_to_css(ma, frame) {
-            let href = bookmark_href(&ma.url, names);
+            // A link to a page that is not in the output has nowhere to go.
+            let Some(href) = link_href(&ma.url, names, output_pages) else {
+                continue;
+            };
             let title = xml_escape(&ma.description);
             html.push_str(&format!(
                 r#"<a class="djvu-link" href="{href}" title="{title}" style="left:{x:.3}%;top:{y:.3}%;width:{ww:.3}%;height:{hh:.3}%;"></a>"#
@@ -818,11 +916,13 @@ fn build_nav(
     bookmarks: &[DjVuBookmark],
     page_count: usize,
     names: &crate::export_common::PageNames,
+    written: &OutputPages,
 ) -> String {
-    let toc_items = if bookmarks.is_empty() {
+    let items = crate::export_outline::select(bookmarks, names, written);
+    let toc_items = if items.is_empty() {
         build_default_nav_items(page_count)
     } else {
-        build_bookmark_nav_items(bookmarks, names)
+        build_bookmark_nav_items(&items, names)
     };
 
     format!(
@@ -853,17 +953,15 @@ fn build_default_nav_items(page_count: usize) -> String {
 }
 
 fn build_bookmark_nav_items(
-    bookmarks: &[DjVuBookmark],
+    items: &[OutlineItem<'_>],
     names: &crate::export_common::PageNames,
 ) -> String {
     let mut s = String::new();
-    for bm in bookmarks {
-        let title = xml_escape(&bm.title);
-        let href = bookmark_href(&bm.url, names);
-        s.push_str(&format!("    <li><a href=\"{href}\">{title}</a>"));
-        if !bm.children.is_empty() {
+    for item in items {
+        s.push_str(&format!("    <li>{}", nav_label(item, names)));
+        if !item.children.is_empty() {
             s.push_str("\n    <ol>\n");
-            s.push_str(&build_bookmark_nav_items_inner(&bm.children, 2, names));
+            s.push_str(&build_bookmark_nav_items_inner(&item.children, 2, names));
             s.push_str("    </ol>");
         }
         s.push_str("</li>\n");
@@ -872,20 +970,18 @@ fn build_bookmark_nav_items(
 }
 
 fn build_bookmark_nav_items_inner(
-    bookmarks: &[DjVuBookmark],
+    items: &[OutlineItem<'_>],
     depth: usize,
     names: &crate::export_common::PageNames,
 ) -> String {
     let indent = "  ".repeat(depth + 1);
     let mut s = String::new();
-    for bm in bookmarks {
-        let title = xml_escape(&bm.title);
-        let href = bookmark_href(&bm.url, names);
-        s.push_str(&format!("{indent}<li><a href=\"{href}\">{title}</a>"));
-        if !bm.children.is_empty() {
+    for item in items {
+        s.push_str(&format!("{indent}<li>{}", nav_label(item, names)));
+        if !item.children.is_empty() {
             s.push_str(&format!("\n{indent}<ol>\n"));
             s.push_str(&build_bookmark_nav_items_inner(
-                &bm.children,
+                &item.children,
                 depth + 1,
                 names,
             ));
@@ -896,9 +992,30 @@ fn build_bookmark_nav_items_inner(
     s
 }
 
+/// The title of a navigation entry: a link, or a plain `span` for a heading
+/// whose own page is not in the output.
+fn nav_label(item: &OutlineItem<'_>, names: &crate::export_common::PageNames) -> String {
+    let title = xml_escape(&item.bookmark.title);
+    match item.target {
+        Target::Page(position) => {
+            let page_num = position + 1;
+            format!("<a href=\"pages/page_{page_num:04}.xhtml\">{title}</a>")
+        }
+        Target::Other => {
+            let href = bookmark_href(&item.bookmark.url, names);
+            format!("<a href=\"{href}\">{title}</a>")
+        }
+        Target::Heading => format!("<span>{title}</span>"),
+    }
+}
+
 /// Convert a DjVu bookmark URL to an EPUB relative href.
 /// DjVu bookmarks name a page by id, title or number; see
 /// [`PageNames::resolve`](crate::export_common::PageNames::resolve).
+///
+/// The page file is named by the page's index in the document, so an export
+/// of a page selection uses this only for a URL that names no page of the
+/// document: an external URL, a plain anchor or a number past the last page.
 fn bookmark_href(url: &str, names: &crate::export_common::PageNames) -> String {
     // Resolve internal `#page=N` / `#page_N` / `#N` references through the
     // shared bookmark parser the PDF exporter also uses (#364).
@@ -912,6 +1029,23 @@ fn bookmark_href(url: &str, names: &crate::export_common::PageNames) -> String {
     }
     // External URL — keep as-is
     xml_escape(url)
+}
+
+/// The href of a link inside a page: to the first copy of its page in the
+/// output, or `None` for a page the output does not hold.
+fn link_href(
+    url: &str,
+    names: &crate::export_common::PageNames,
+    output_pages: &OutputPages,
+) -> Option<String> {
+    match output_pages.link(names, url) {
+        LinkTarget::Page(position) => {
+            let page_num = position + 1;
+            Some(format!("pages/page_{page_num:04}.xhtml"))
+        }
+        LinkTarget::Missing => None,
+        LinkTarget::Other => Some(bookmark_href(url, names)),
+    }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -1093,7 +1227,7 @@ mod tests {
 
     #[test]
     fn nav_has_toc_for_empty_bookmarks() {
-        let nav = build_nav(&[], 2, &PageNames::default());
+        let nav = build_nav(&[], 2, &PageNames::default(), &OutputPages::new(2, &[0, 1]));
         assert!(nav.contains("epub:type=\"toc\""));
         assert!(nav.contains("page_0001.xhtml"));
         assert!(nav.contains("page_0002.xhtml"));
@@ -1192,9 +1326,16 @@ mod tests {
         let page = doc.page(0).unwrap();
         let opts = EpubOptions::default();
         let size = RenderSize::at_dpi(page, opts.dpi as f32);
-        let art =
-            build_page_artifacts(page, 0, size, &opts, &PageNames::default(), &mut Vec::new())
-                .unwrap();
+        let art = build_page_artifacts(
+            page,
+            0,
+            size,
+            &opts,
+            &PageNames::default(),
+            &OutputPages::new(1, &[0]),
+            &mut Vec::new(),
+        )
+        .unwrap();
         let decoder = png::Decoder::new(std::io::Cursor::new(&art.png_bytes));
         let info = decoder.read_info().unwrap().info().clone();
         let want = size.display;
@@ -1215,6 +1356,7 @@ mod tests {
             &[],
             &[],
             &PageNames::default(),
+            &OutputPages::new(1, &[0]),
             &[],
         );
         assert!(!html.contains("djvu-reflowable"));
@@ -1231,6 +1373,7 @@ mod tests {
             &[],
             &[],
             &PageNames::default(),
+            &OutputPages::new(1, &[0]),
             &paras,
         );
         assert!(html.contains(r#"<section class="djvu-reflowable">"#));
@@ -1270,5 +1413,234 @@ mod tests {
         };
         let opf = build_opf(&opts, 1, &[]);
         assert!(opf.contains("2025-01-01T00:00:00Z"));
+    }
+
+    /// The entries of an EPUB, by name, in archive order. Reading the
+    /// archive also proves its central directory is complete.
+    fn entries(epub: &[u8]) -> Vec<(String, Vec<u8>)> {
+        use std::io::Read as _;
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(epub)).unwrap();
+        (0..archive.len())
+            .map(|i| {
+                let mut entry = archive.by_index(i).unwrap();
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes).unwrap();
+                (entry.name().unwrap().to_string(), bytes)
+            })
+            .collect()
+    }
+
+    fn entry_text(entries: &[(String, Vec<u8>)], name: &str) -> String {
+        let (_, bytes) = entries
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("{name} is missing"));
+        String::from_utf8(bytes.clone()).unwrap()
+    }
+
+    fn names_under(entries: &[(String, Vec<u8>)], dir: &str) -> Vec<String> {
+        entries
+            .iter()
+            .filter(|(n, _)| n.starts_with(dir))
+            .map(|(n, _)| n.clone())
+            .collect()
+    }
+
+    fn fixed_options() -> EpubOptions {
+        EpubOptions {
+            modified: Some("2026-01-01T00:00:00Z".to_owned()),
+            ..EpubOptions::default()
+        }
+    }
+
+    fn select(doc: &DjVuDocument, pages: &[usize]) -> Vec<(String, Vec<u8>)> {
+        let opts = fixed_options().with_pages(Some(pages.to_vec()));
+        entries(&djvu_to_epub(doc, &opts).unwrap())
+    }
+
+    /// A selection gives those pages, in that order, a page twice if asked;
+    /// the files are numbered by place in the output.
+    #[test]
+    fn epub_selection_keeps_its_order_and_repeats() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let got = select(&doc, &[2, 0, 0]);
+
+        let pages = names_under(&got, "OEBPS/pages/");
+        assert_eq!(
+            pages,
+            [
+                "OEBPS/pages/page_0001.xhtml",
+                "OEBPS/pages/page_0002.xhtml",
+                "OEBPS/pages/page_0003.xhtml"
+            ]
+        );
+        let images = names_under(&got, "OEBPS/images/");
+        assert_eq!(images.len(), 3);
+
+        // Each image is what a one-page export of that page holds.
+        let image_of = |entries: &[(String, Vec<u8>)]| {
+            let name = &names_under(entries, "OEBPS/images/")[0];
+            entries.iter().find(|(n, _)| n == name).unwrap().1.clone()
+        };
+        let bytes = |name: &String| got.iter().find(|(n, _)| n == name).unwrap().1.clone();
+        assert_eq!(bytes(&images[0]), image_of(&select(&doc, &[2])));
+        assert_eq!(bytes(&images[1]), image_of(&select(&doc, &[0])));
+        assert_eq!(bytes(&images[2]), image_of(&select(&doc, &[0])));
+
+        let opf = entry_text(&got, "OEBPS/content.opf");
+        assert_eq!(opf.matches("<itemref ").count(), 3, "{opf}");
+    }
+
+    #[test]
+    fn epub_bad_selection_writes_no_byte() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let count = doc.page_count();
+        for pages in [vec![0, count], vec![]] {
+            let mut sink = crate::export_test_support::CountingWriter::default();
+            let opts = EpubOptions::default().with_pages(Some(pages.clone()));
+            let error = djvu_to_epub_writer(&doc, &opts, &mut sink).expect_err("must be refused");
+            match (pages.is_empty(), error) {
+                (false, EpubError::Doc(DocError::PageOutOfRange { index, count: c })) => {
+                    assert_eq!((index, c), (count, count));
+                }
+                (true, EpubError::Doc(DocError::EmptyPageSelection)) => {}
+                (_, other) => panic!("unexpected error: {other:?}"),
+            }
+            assert_eq!(sink.bytes_written(), 0);
+        }
+    }
+
+    #[test]
+    fn epub_cancelled_before_the_first_page_writes_no_byte() {
+        let doc = load_doc("vega.djvu");
+        let mut sink = crate::export_test_support::CountingWriter::default();
+        let mut observer = RecordingObserver {
+            cancel_after: Some(0),
+            ..RecordingObserver::default()
+        };
+        let error = djvu_to_epub_writer_with_observer(
+            &doc,
+            &EpubOptions::default(),
+            &mut sink,
+            &mut observer,
+        )
+        .expect_err("must cancel");
+        assert!(matches!(error, EpubError::Cancelled));
+        assert_eq!(sink.bytes_written(), 0);
+    }
+
+    /// After a cancellation the file is a whole EPUB: its navigation and
+    /// package documents list the pages written and no more.
+    #[test]
+    fn epub_cancelled_midway_is_a_whole_epub_of_the_pages_written() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let mut observer = RecordingObserver {
+            cancel_after: Some(2),
+            ..RecordingObserver::default()
+        };
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let opts = fixed_options().with_pages(Some(vec![3, 1, 4]));
+        let error = djvu_to_epub_writer_with_observer(&doc, &opts, &mut bytes, &mut observer)
+            .expect_err("must cancel");
+        assert!(matches!(error, EpubError::Cancelled));
+
+        let got = entries(bytes.get_ref());
+        assert_eq!(got[0].0, "mimetype");
+        assert_eq!(names_under(&got, "OEBPS/pages/").len(), 2);
+        assert_eq!(names_under(&got, "OEBPS/images/").len(), 2);
+        let opf = entry_text(&got, "OEBPS/content.opf");
+        assert_eq!(opf.matches("<itemref ").count(), 2, "{opf}");
+        let nav = entry_text(&got, "OEBPS/nav.xhtml");
+        assert!(!nav.contains("page_0003.xhtml"), "{nav}");
+
+        // Its entries are those of the same export run to the end.
+        let whole = select(&doc, &[3, 1, 4]);
+        for name in names_under(&got, "OEBPS/images/") {
+            let of = |entries: &[(String, Vec<u8>)]| {
+                entries.iter().find(|(n, _)| *n == name).unwrap().1.clone()
+            };
+            assert_eq!(of(&got), of(&whole));
+        }
+    }
+
+    /// The bookmark rule of the navigation document, through the public
+    /// writer: a bookmark stays for a page in the output (a link to its
+    /// first copy), stays as a heading for the sake of a bookmark under it,
+    /// and goes otherwise.
+    #[test]
+    fn nav_keeps_a_bookmark_only_for_a_page_in_the_output() {
+        let doc = crate::export_test_support::document_with_bookmarks();
+
+        let nav = entry_text(&select(&doc, &[2, 0, 0]), "OEBPS/nav.xhtml");
+        assert!(
+            nav.contains(r#"<a href="pages/page_0002.xhtml">Intro</a>"#),
+            "{nav}"
+        );
+        assert!(nav.contains("<span>Part</span>"), "{nav}");
+        assert!(
+            nav.contains(r#"<a href="pages/page_0001.xhtml">Chapter</a>"#),
+            "{nav}"
+        );
+        assert!(
+            nav.contains(r#"<a href="https://example.com/">Web</a>"#),
+            "{nav}"
+        );
+        assert!(!nav.contains("Section") && !nav.contains("Tail"), "{nav}");
+
+        // With no bookmark of the document left, the default list stands.
+        let nav = entry_text(&select(&doc, &[10]), "OEBPS/nav.xhtml");
+        assert!(!nav.contains("Part"), "{nav}");
+    }
+
+    #[test]
+    fn nav_after_a_cancellation_lists_only_the_pages_written() {
+        let doc = crate::export_test_support::document_with_bookmarks();
+        let mut observer = RecordingObserver {
+            cancel_after: Some(1),
+            ..RecordingObserver::default()
+        };
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        // `Chapter` is written, `Intro` is not.
+        let opts = fixed_options().with_pages(Some(vec![2, 0]));
+        djvu_to_epub_writer_with_observer(&doc, &opts, &mut bytes, &mut observer)
+            .expect_err("must cancel");
+
+        let nav = entry_text(&entries(bytes.get_ref()), "OEBPS/nav.xhtml");
+        assert!(
+            nav.contains(r#"<a href="pages/page_0001.xhtml">Chapter</a>"#),
+            "{nav}"
+        );
+        assert!(nav.contains("<span>Part</span>"), "{nav}");
+        assert!(!nav.contains("Intro"), "{nav}");
+    }
+
+    /// A link inside a page goes to the first copy of its page in the
+    /// output, and is left out when the page is not there.
+    #[test]
+    fn page_links_follow_the_pages_of_the_output() {
+        let names = PageNames::default();
+        let output = OutputPages::new(5, &[4, 1, 1]);
+        assert_eq!(
+            link_href("#page_5", &names, &output).as_deref(),
+            Some("pages/page_0001.xhtml")
+        );
+        assert_eq!(
+            link_href("#page_2", &names, &output).as_deref(),
+            Some("pages/page_0002.xhtml")
+        );
+        assert_eq!(link_href("#page_1", &names, &output), None);
+        assert_eq!(
+            link_href("https://example.com/", &names, &output).as_deref(),
+            Some("https://example.com/")
+        );
+    }
+
+    /// A document without pages gives an EPUB without pages.
+    #[test]
+    fn epub_document_without_pages_gives_an_epub_without_pages() {
+        let doc = crate::export_test_support::document_without_pages().expect("empty bundle");
+        let got = entries(&djvu_to_epub(&doc, &fixed_options()).unwrap());
+        assert!(names_under(&got, "OEBPS/pages/").is_empty());
+        assert!(entry_text(&got, "OEBPS/content.opf").contains("<spine"));
     }
 }
