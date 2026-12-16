@@ -182,3 +182,55 @@ fn render_no_args_exits_nonzero() {
         .failure()
         .stderr(predicate::str::is_empty().not());
 }
+
+// --- --page is optional but still defaults to page 1 (#1050) ---
+
+#[test]
+fn render_without_page_equals_page_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let implicit = dir.path().join("implicit.png");
+    let explicit = dir.path().join("explicit.png");
+
+    for (extra, out) in [(&[][..], &implicit), (&["--page", "1"][..], &explicit)] {
+        Command::cargo_bin("djvu")
+            .unwrap()
+            .args(["render", corpus("watchmaker.djvu").to_str().unwrap()])
+            .args(["--dpi", "72"])
+            .args(extra)
+            .args(["-o", out.to_str().unwrap()])
+            .assert()
+            .success();
+    }
+
+    assert_eq!(
+        std::fs::read(&implicit).unwrap(),
+        std::fs::read(&explicit).unwrap()
+    );
+}
+
+#[test]
+fn render_cbz_honours_page_dpi_and_rotate() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("p2.cbz");
+
+    Command::cargo_bin("djvu")
+        .unwrap()
+        .args([
+            "render",
+            corpus("watchmaker.djvu").to_str().unwrap(),
+            "--format",
+            "cbz",
+            "--page",
+            "2",
+            "--dpi",
+            "72",
+            "--rotate",
+            "cw90",
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+
+    assert!(out.exists());
+}

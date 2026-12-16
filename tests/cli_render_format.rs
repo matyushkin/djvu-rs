@@ -191,3 +191,136 @@ fn render_unknown_format_exits_nonzero() {
         .failure()
         .stderr(predicate::str::is_empty().not());
 }
+
+// ── options that PDF and EPUB cannot honour (#1050) ───────────────────────────
+//
+// Every option either takes effect or the command fails naming the unsupported
+// combination. A refused command writes no output file and exits non-zero.
+
+fn djvu() -> Command {
+    Command::cargo_bin("djvu").unwrap()
+}
+
+/// Run `djvu render` on `file` with `args` and expect a refusal whose stderr
+/// holds every fragment in `needles`; the output file must not exist.
+fn assert_refused(file: &str, args: &[&str], needles: &[&str]) {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.bin");
+    let mut cmd = djvu();
+    cmd.args(["render", corpus(file).to_str().unwrap()])
+        .args(args)
+        .args(["-o", out.to_str().unwrap()]);
+    let mut assert = cmd
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unsupported option combination"));
+    for needle in needles {
+        assert = assert.stderr(predicate::str::contains(*needle));
+    }
+    assert!(!out.exists(), "a refused command must not write {out:?}");
+}
+
+#[test]
+fn render_pdf_dpi_takes_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let render = |extra: &[&str], name: &str| {
+        let out = dir.path().join(name);
+        djvu()
+            .args(["render", corpus("map_atlas_sample.djvu").to_str().unwrap()])
+            .args(["--format", "pdf"])
+            .args(extra)
+            .args(["-o", out.to_str().unwrap()])
+            .assert()
+            .success();
+        std::fs::read(out).unwrap()
+    };
+    let default = render(&[], "default.pdf");
+    let explicit_150 = render(&["--dpi", "150"], "dpi150.pdf");
+    let low = render(&["--dpi", "72"], "dpi72.pdf");
+    assert_eq!(default, explicit_150, "the default dpi must stay 150");
+    assert!(
+        low.len() < default.len() / 2,
+        "--dpi 72 must shrink the page image: {} vs {} bytes",
+        low.len(),
+        default.len()
+    );
+}
+
+#[test]
+fn render_epub_dpi_takes_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let render = |extra: &[&str], name: &str| {
+        let out = dir.path().join(name);
+        djvu()
+            .args(["render", corpus("map_atlas_sample.djvu").to_str().unwrap()])
+            .args(["--format", "epub"])
+            .args(extra)
+            .args(["-o", out.to_str().unwrap()])
+            .assert()
+            .success();
+        std::fs::metadata(out).unwrap().len()
+    };
+    let default = render(&[], "default.epub");
+    let low = render(&["--dpi", "72"], "dpi72.epub");
+    assert!(
+        low < default / 2,
+        "--dpi 72 must shrink the page images: {low} vs {default} bytes"
+    );
+}
+
+#[test]
+fn render_pdf_with_explicit_page_is_refused() {
+    assert_refused(
+        "watchmaker.djvu",
+        &["--format", "pdf", "--page", "2"],
+        &["--page", "pdf", "whole document"],
+    );
+}
+
+#[test]
+fn render_epub_with_explicit_page_is_refused() {
+    // `--page 1` is explicit too: it must not pass as "the default".
+    assert_refused(
+        "watchmaker.djvu",
+        &["--format", "epub", "-p", "1"],
+        &["--page", "epub", "whole document"],
+    );
+}
+
+#[test]
+fn render_pdf_with_rotate_is_refused() {
+    assert_refused(
+        "watchmaker.djvu",
+        &["--format", "pdf", "--rotate", "cw90"],
+        &["--rotate cw90", "pdf"],
+    );
+}
+
+#[test]
+fn render_epub_with_rotate_is_refused() {
+    assert_refused(
+        "watchmaker.djvu",
+        &["--format", "epub", "--rotate", "ccw90"],
+        &["--rotate ccw90", "epub"],
+    );
+}
+
+#[test]
+fn render_pdf_refusal_lists_every_conflict() {
+    assert_refused(
+        "watchmaker.djvu",
+        &["--format", "pdf", "--page", "2", "--rotate", "rot180"],
+        &["--page", "--rotate rot180"],
+    );
+}
+
+#[test]
+fn render_single_layer_with_non_png_format_is_refused() {
+    for format in ["pdf", "epub", "cbz"] {
+        assert_refused(
+            "cable_1973_100133.djvu",
+            &["--layer", "mask", "--format", format],
+            &["--layer mask", &format!("--format {format}")],
+        );
+    }
+}
