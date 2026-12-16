@@ -31,12 +31,18 @@ djvu diff a.djvu b.djvu --plane text --json
 # Render page 1 to PNG at 200 DPI
 djvu render file.djvu --dpi 200 --output page1.png
 
-# Render all pages to a PDF, EPUB, or CBZ
+# Render all pages to a PDF, EPUB, or CBZ (--dpi sets the page image resolution;
+# PDF and EPUB always hold the whole document, so --page and --rotate are refused)
 djvu render file.djvu --all --format pdf --output out.pdf
+djvu render file.djvu --format pdf --dpi 72 --output small.pdf
 djvu render file.djvu --all --format epub --output out.epub
 djvu render file.djvu --all --format cbz --output out.cbz
 
-# Render a single layer (mask, foreground, background), with optional rotation
+# Render page 3 to PNG, a quarter turn clockwise on top of the page's own rotation
+djvu render file.djvu --page 3 --rotate cw90 --output page3.png
+
+# Render a single layer (mask, foreground, background) as PNG, rotated.
+# A layer keeps its stored resolution, so --dpi is refused with --layer.
 djvu render file.djvu --layer mask --rotate cw90 --output mask.png
 
 # Extract text from page 2 (plain), or from all pages as hOCR / ALTO XML
@@ -103,6 +109,26 @@ djvu ocr scanned.djvu --backend onnx --output with-text.djvu
 djvu bzz-encode notes.txt --output notes.bzz
 djvu bzz-decode notes.bzz --output notes.txt
 ```
+
+## Render options
+
+`djvu render` never ignores an option. Each option either takes effect or the
+command fails, writes no output file, and prints a message that names the
+unsupported combination. Several conflicts are listed together.
+
+| Output | `--page` | `--all` | `--dpi` | `--rotate` |
+|--------|----------|---------|---------|------------|
+| PNG (default) | page N, default 1 | one PNG per page into a directory | yes, default 150 | yes |
+| `--format cbz` | page N, default 1 | whole archive | yes, default 150 | yes |
+| `--format pdf` | refused | whole document (also without `--all`) | yes, default 150 | refused |
+| `--format epub` | refused | whole document (also without `--all`) | yes, default 150 | refused |
+| `--layer mask`, `foreground` or `background` (PNG only) | page N, default 1 | one PNG per page into a directory | refused (stored resolution) | yes |
+
+`--layer` other than `composite` writes PNG only, so it is refused together with
+`--format pdf`, `epub` or `cbz`. `--page` is never combined with `--all`.
+`--rotate none` and the default `--dpi 150` are always accepted. PDF and EPUB
+have no page selection or rotation yet, so those two options are refused there
+instead of being dropped.
 
 ## Encoding profiles
 

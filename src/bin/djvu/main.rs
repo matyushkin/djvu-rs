@@ -123,25 +123,36 @@ enum Cmd {
         planes: Vec<String>,
     },
     /// Render pages to PNG, PDF, CBZ, or EPUB.
+    ///
+    /// Every option either takes effect or the command fails with a message
+    /// that names the unsupported combination; none is silently ignored.
+    /// PDF and EPUB always cover the whole document, so --page and --rotate
+    /// are refused there; --dpi applies. A single layer (--layer mask,
+    /// foreground or background) is written as PNG at its stored resolution,
+    /// so --dpi is refused there; --rotate applies.
     Render {
         /// Path to the DjVu file.
         file: PathBuf,
-        /// Page number to render (1-based). Default: 1.
-        #[arg(short, long, default_value = "1")]
-        page: usize,
+        /// Page number to render (1-based). Default: 1. Not allowed with
+        /// --format pdf or epub, which always write the whole document.
+        #[arg(short, long)]
+        page: Option<usize>,
         /// Render all pages.
         #[arg(long, conflicts_with = "page")]
         all: bool,
-        /// Output DPI. Default: 150.
-        #[arg(short, long, default_value = "150")]
-        dpi: u32,
+        /// Output DPI. Default: 150. Not allowed with --layer other than
+        /// composite (layers are written at their stored resolution).
+        #[arg(short, long)]
+        dpi: Option<u32>,
         /// Output format.
         #[arg(short, long, default_value = "png", value_enum)]
         format: Format,
         /// Layer to extract: composite (default), mask, foreground, background.
+        /// A single layer is PNG-only.
         #[arg(short, long, default_value = "composite", value_enum)]
         layer: Layer,
         /// Additional rotation applied on top of the INFO chunk rotation.
+        /// Not allowed with --format pdf or epub.
         #[arg(short, long, default_value = "none", value_enum)]
         rotate: RotateArg,
         /// Output file (single page) or directory (--all, PNG only).
@@ -329,6 +340,9 @@ enum Cmd {
         output: Option<PathBuf>,
     },
 }
+
+/// Output resolution of `djvu render` when `--dpi` is not given.
+const DEFAULT_DPI: u32 = 150;
 
 #[derive(Clone, ValueEnum)]
 enum Format {

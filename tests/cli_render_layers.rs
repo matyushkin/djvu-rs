@@ -97,6 +97,114 @@ fn render_layer_foreground_writes_png() {
     assert!(dst.exists() && dst.metadata().unwrap().len() > 0);
 }
 
+// ── render --layer with --rotate and --dpi (#1050) ───────────────────────────
+
+/// Width and height from the IHDR chunk of a PNG file.
+fn png_size(path: &std::path::Path) -> (u32, u32) {
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path:?} is not a PNG");
+    let be = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+    (be(16), be(20))
+}
+
+fn render_layer_png(file: &str, page: &str, layer: &str, rotate: &str, name: &str) -> PathBuf {
+    let dst = out(name);
+    djvu()
+        .args([
+            "render",
+            corpus(file).to_str().unwrap(),
+            "--page",
+            page,
+            "--layer",
+            layer,
+            "--rotate",
+            rotate,
+            "--output",
+            dst.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    dst
+}
+
+#[test]
+fn render_layers_apply_rotation() {
+    for (file, page, layer) in [
+        ("cable_1973_100133.djvu", "1", "mask"),
+        ("conquete_paix.djvu", "1", "foreground"),
+        ("conquete_paix.djvu", "3", "background"),
+    ] {
+        let plain = render_layer_png(file, page, layer, "none", &format!("rot_{layer}_none.png"));
+        let (w, h) = png_size(&plain);
+        let mut bytes = Vec::new();
+        for (rot, swapped) in [("cw90", true), ("ccw90", true), ("rot180", false)] {
+            let dst = render_layer_png(file, page, layer, rot, &format!("rot_{layer}_{rot}.png"));
+            let expected = if swapped { (h, w) } else { (w, h) };
+            assert_eq!(png_size(&dst), expected, "{layer} rotated {rot}");
+            bytes.push(std::fs::read(dst).unwrap());
+        }
+        // A turn must change the pixels, not only the header: opposite
+        // quarter turns differ from each other and from the half turn.
+        assert_ne!(bytes[0], bytes[1], "{layer}: cw90 equals ccw90");
+        assert_ne!(
+            bytes[0],
+            std::fs::read(&plain).unwrap(),
+            "{layer}: cw90 equals none"
+        );
+    }
+}
+
+#[test]
+fn render_layer_with_explicit_dpi_is_refused() {
+    for layer in ["mask", "foreground", "background"] {
+        let dst = out(&format!("layer_{layer}_dpi_refused.png"));
+        let _ = std::fs::remove_file(&dst);
+        djvu()
+            .args([
+                "render",
+                corpus("conquete_paix.djvu").to_str().unwrap(),
+                "--layer",
+                layer,
+                "--dpi",
+                "72",
+                "--output",
+                dst.to_str().unwrap(),
+            ])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("unsupported option combination"))
+            .stderr(predicate::str::contains(format!(
+                "--dpi cannot be used with --layer {layer}"
+            )))
+            .stderr(predicate::str::contains("stored resolution"));
+        assert!(!dst.exists(), "a refused command must not write a file");
+    }
+}
+
+#[test]
+fn render_layer_with_dpi_and_wrong_format_lists_both_conflicts() {
+    let dst = out("layer_two_conflicts.pdf");
+    let _ = std::fs::remove_file(&dst);
+    djvu()
+        .args([
+            "render",
+            corpus("cable_1973_100133.djvu").to_str().unwrap(),
+            "--layer",
+            "mask",
+            "--format",
+            "pdf",
+            "--dpi",
+            "72",
+            "--output",
+            dst.to_str().unwrap(),
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--layer mask writes a PNG"))
+        .stderr(predicate::str::contains("--dpi cannot be used"));
+    assert!(!dst.exists());
+}
+
 // ── render --rotate ───────────────────────────────────────────────────────────
 
 #[test]
