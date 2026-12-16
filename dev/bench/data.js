@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797432608358,
+  "lastUpdate": 1797435498751,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28984,6 +28984,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 45522000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cbb499841bbc70731cbb80a96705b211e3e78887",
+          "message": "feat(api)!: rename the image feature to image-0_25 (#1060)\n\n`image_compat` implements `image::ImageDecoder` and `ImageDecoderRect`,\nso the version of the `image` crate is part of the djvu-rs API. The\nfeature name now carries that version. A later breaking release of\n`image` gets its own feature next to this one, and `image-0_25` keeps its\ntypes (docs/api-review-1.0.md, row C3).\n\nNothing in the module changes.\n\nBREAKING CHANGE: the Cargo feature `image` is now `image-0_25`. Rename it\nin the feature list of your `Cargo.toml`.",
+          "timestamp": "2026-12-16T17:15:57+02:00",
+          "tree_id": "83ed1fdef6f2dba9d10bd1658e8d8feabacb2d99",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/cbb499841bbc70731cbb80a96705b211e3e78887"
+        },
+        "date": 1797435496279,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 110000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6134000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40493000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 38778000,
             "range": "± 0",
             "unit": "ns/iter"
           }
