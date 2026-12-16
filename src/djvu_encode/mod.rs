@@ -774,8 +774,8 @@ impl<'a> PageEncoder<'a> {
                 // layers are fully independent — FGbz needs the finished Sjbz
                 // and stays after — so with the `parallel` feature they encode
                 // concurrently (PAR_PAGE_LAYERS). Byte-identical either way.
-                let jb2_options = self.jb2_options.unwrap_or_default();
-                let iw44_options = self.iw44_options.unwrap_or_default();
+                let jb2_options = self.jb2_options.clone().unwrap_or_default();
+                let iw44_options = self.iw44_options.clone().unwrap_or_default();
                 #[cfg(feature = "parallel")]
                 let ((sjbz, blits), bg44_chunks) = rayon::join(
                     || {
@@ -831,7 +831,7 @@ impl<'a> PageEncoder<'a> {
                 Ok(encode_form_djvu(chunks))
             }
             (Source::Pixmap(pm), EncodeQuality::Photo) => {
-                let iw44_options = self.iw44_options.unwrap_or_default();
+                let iw44_options = self.iw44_options.clone().unwrap_or_default();
                 // Pure-grayscale sources go through the dedicated grayscale
                 // encoder: one luma plane instead of Y+Cb+Cr.
                 let gray = pm

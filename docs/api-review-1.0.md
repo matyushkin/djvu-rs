@@ -87,13 +87,13 @@ should land. *Status* is filled in as pull requests merge.
 
 | # | Item | Change | Status |
 |---|------|--------|--------|
-| F1 | `annotation::{Annotation, MapArea}`, `text::Paragraph`, `ocr_tesseract::TesseractBackend` (public `String` field, constructor `with_tessdata`), `djvu_jb2::encode::AlignedRefine`, `djvu_iff::{Form, IffChunk}`. | `#[non_exhaustive]` + `with_*` methods. | |
+| F1 | `annotation::{Annotation, MapArea}`, `text::Paragraph`, `ocr_tesseract::TesseractBackend` (public `String` field, constructor `with_tessdata`), `djvu_jb2::encode::AlignedRefine`, `djvu_iff::{Form, IffChunk}`. | `#[non_exhaustive]` + `with_*` methods. | #1064, in part. Done: `Annotation`, `MapArea` (`new` and `with_*`), `TesseractBackend`, `AlignedRefine` (`Default` is `LOSSLESS`, `with_*`). Accepted as is: `text::Paragraph` (plain data by the written policy in §1) and `djvu_iff::{Form, IffChunk}` (an IFF chunk is an id plus data; growth is unlikely). |
 | F2 | `semantic_diff::PlaneStatus`, `ComponentKind` are listed as closed but are not (`ComponentKind` has no shared-annotation kind). | `#[non_exhaustive]`; update the closed list in §1. | #1044 |
-| F3 | `Copy` on growing options: `ParseOptions`, `CacheBudgetOptions`, `Iw44EncodeOptions`, `Jb2EncodeOptions`, `IngestPolicy`. | Drop `Copy`. | |
+| F3 | `Copy` on growing options: `ParseOptions`, `CacheBudgetOptions`, `Iw44EncodeOptions`, `Jb2EncodeOptions`, `IngestPolicy`. | Drop `Copy`. | #1064; `ValidateOptions` too (same pattern). |
 | F4 | `Iw44EncodeOptions::chroma_half` is a documented no-op; `ValidateOptions::strict` is a no-op. | Remove. | #1063 |
 | F5 | `Iw44Image::{width, height}` are writable public fields that `to_rgb` relies on. | Private + accessors. | #1049 |
 | F6 | `PageMut::{set_annotations, remove_text_layer, remove_annotations}` return `()`, the other setters `Result`. | Return `Result`. | |
-| F7 | `OptimizationRequest::max_ssim_loss: f32`, reported values `f64`. | `f64`. | |
+| F7 | `OptimizationRequest::max_ssim_loss: f32`, reported values `f64`. | `f64`. | #1064 |
 | F8 | `PageInfo` drops the INFO version. | Add `version` now or never. | |
 
 ## G. Decisions for the maintainer
@@ -103,7 +103,7 @@ should land. *Status* is filled in as pull requests merge.
 | G1 | Is the serde/JSON form of `EditRequest`, the optimizer reports and the types they embed covered by SemVer? | **Decided (2026-11-25):** not covered by SemVer. Versioned by `EDIT_SCHEMA_VERSION` only; new fields carry `#[serde(default)]`; a request with an older `version` stays accepted. |
 | G2 | PDF entry points are named unlike EPUB/CBZ/TIFF (`djvu_to_pdf_to_writer`, no-options base function). | **Decided:** rename to `djvu_to_pdf(doc, &opts)`, `djvu_to_pdf_writer[_with_observer]`, `djvu_to_pdf_async_writer`. **Done.** |
 | G3 | DPI options differ across writers (`output_dpi`, `dpi`, TIFF `scale: f32`; `adaptive_raster` vs `adaptive`). | **Decided:** one name and one unit in all four writers. **Done:** `dpi: u32` in every writer; `0` is the file's resolution; no writer upscales; `adaptive_raster` in `EpubOptions`. |
-| G4 | `pub trait OcrBackend` has no `Send + Sync` supertraits; adding them later breaks implementors. | **Decided:** `OcrBackend: Send + Sync`. |
+| G4 | `pub trait OcrBackend` has no `Send + Sync` supertraits; adding them later breaks implementors. | **Decided:** `OcrBackend: Send + Sync`. **Done** (#1064): the bound is on the trait and documented there. |
 | G5 | `AsyncComponentResolver::resolve` returns a future with no `Send` bound. | **Decided:** `+ Send`. |
 | G6 | `annotation::Rect` (bottom-left origin) and `text::Rect` (top-left) share a name; coordinates are `u32`, DjVuLibre uses signed. | Rename `annotation::Rect`; `i32`. |
 | G7 | Annotation fields as strings (`Border::style`, `mode`), page annotations as a `(Annotation, Vec<MapArea>)` tuple. | Keep strings, document them as the contract; leave the tuple. |

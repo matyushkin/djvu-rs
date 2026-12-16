@@ -104,7 +104,14 @@ impl Default for OcrOptions {
 ///
 /// Implementations receive a rendered page pixmap and return a structured
 /// text layer that can be written back into the DjVu file as a TXTz chunk.
-pub trait OcrBackend {
+///
+/// A backend must be `Send + Sync`. A caller can then share one backend
+/// across threads, for example to recognize several pages in parallel, and
+/// box it as `Box<dyn OcrBackend>` inside a type that crosses threads. The
+/// bound is part of the trait now because adding it after 1.0 would break
+/// every implementor. A backend that holds a non-thread-safe handle must
+/// wrap it in a `Mutex`.
+pub trait OcrBackend: Send + Sync {
     /// Recognize text in the given page image.
     ///
     /// Returns a [`TextLayer`] whose bounding boxes are in the pixmap's

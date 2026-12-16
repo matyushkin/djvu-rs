@@ -6,7 +6,7 @@ use super::*;
 ///
 /// Default values reproduce the lossless behavior of [`encode_jb2_dict`]
 /// and [`encode_jb2_dict_with_shared`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Jb2EncodeOptions {
     /// Hamming-distance threshold (as fraction of pixel count) for **lossy

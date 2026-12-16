@@ -200,7 +200,7 @@ impl ResourceLimits {
 }
 
 /// Options controlling document parse behaviour and resource limits.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ParseOptions {
     /// Configurable resource limits checked before the document is fully parsed.

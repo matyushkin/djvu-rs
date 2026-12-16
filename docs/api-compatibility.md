@@ -70,12 +70,21 @@ way.
 `#[non_exhaustive]`, so that adding a member is a compatible change:
 
 - **Options structs** (`RenderOptions`, `PdfOptions`, `ResourceLimits`,
-  `Jb2EncodeOptions`, `Iw44EncodeOptions`, …). Each implements `Default` and
-  has one `with_<field>` method per public field; `RenderOptions::new(width,
-  height)` sets the two fields every render needs. Consumers build them with
-  those methods, not with a struct literal. Reading a public field and
-  assigning to one stay supported. A new field arrives with a default that
-  keeps the earlier behavior, and with its `with_*` method.
+  `Jb2EncodeOptions`, `Iw44EncodeOptions`, `AlignedRefine`, …). Each
+  implements `Default` and has one `with_<field>` method per public field;
+  `RenderOptions::new(width, height)` sets the two fields every render needs.
+  Consumers build them with those methods, not with a struct literal. Reading
+  a public field and assigning to one stay supported. A new field arrives with
+  a default that keeps the earlier behavior, and with its `with_*` method.
+  `ParseOptions`, `CacheBudgetOptions`, `IngestPolicy`, `ValidateOptions`,
+  `Iw44EncodeOptions` and `Jb2EncodeOptions` are not `Copy`: a later field
+  that is not `Copy`, such as a hook or a `Vec`, would remove the trait and
+  break callers.
+- **Data structs that have grown** (`annotation::Annotation`,
+  `annotation::MapArea`) and **backends with settings**
+  (`ocr_tesseract::TesseractBackend`). They are `#[non_exhaustive]` and built
+  with `new` and `with_*` methods (`TesseractBackend::new` and
+  `with_tessdata`), as the options structs are.
 - **Report structs** — values the crate returns (`RenderReport`,
   `ValidationReport`, `Finding`, `QualityReport`, `ComponentNode`,
   `SegmentedPage`, `ChunkRecord`, …). Consumers read their fields; they do

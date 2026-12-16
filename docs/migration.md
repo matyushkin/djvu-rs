@@ -29,7 +29,7 @@ API, so a requirement of `djvu-rs = "1"` selects every later `1.x` release.
 | [0.38.0](#0380) | renders pages that carry a rotation, uses `render_into` or `render_region`, writes metadata, exports PDF, or matches on `DjvmError` |
 | [0.45.0](#0450) | builds with Rust older than 1.89 |
 | [0.46.0](#0460) | enables the feature `ocr-neural` or `ocr-neural-candle`, or runs `djvu ocr --backend candle` |
-| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature |
+| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature |
 
 The calls below did not change between 0.30 and 0.45. Code that uses nothing
 else compiles after the version bump alone:
@@ -198,7 +198,11 @@ fn describe(action: RewriteAction) -> &'static str {
 ## 0.36.0
 
 `MapArea` has two new public fields, `target` and `extra`. `Annotation` has
-one new public field, `extra`. A struct literal must set them.
+one new public field, `extra`. A struct literal must set them. (From 1.0.0
+both structs are `#[non_exhaustive]`, and a struct literal no longer compiles
+outside djvu-rs: build them with the methods in
+[`Annotation` and `MapArea` are built with methods](#annotation-and-maparea-are-built-with-methods).
+The "After" code below is the form for 0.36.0 to 0.46.)
 
 Before:
 
@@ -218,7 +222,7 @@ fn link() -> MapArea {
 
 After:
 
-```rust
+```rust,ignore
 use djvu_rs::annotation::{Annotation, MapArea, Rect, Shape};
 
 fn link() -> MapArea {
@@ -469,7 +473,10 @@ add a field or a variant without a break. No warning in 0.46 announces this
 change. The sections
 [Options structs are built with `with_*` methods](#options-structs-are-built-with-with_-methods)
 and [A `match` on an options enum needs a `_` arm](#a-match-on-an-options-enum-needs-a-_-arm)
-give a form that compiles on both 0.46 and 1.0.
+give a form that compiles on both 0.46 and 1.0. The same release also
+marks `Annotation`, `MapArea`, `AlignedRefine` and `TesseractBackend`
+`#[non_exhaustive]` and removes `Copy` from the options structs that can
+grow: see the last sections of this release.
 
 **Surface outside the stable API.** The review of the public surface
 before the freeze ([`api-review-1.0.md`](api-review-1.0.md)) moves the C
@@ -682,7 +689,7 @@ a type outside the crate that defines it, and it also refuses
 | Crate | Structs |
 |-------|---------|
 | `djvu-rs` | `RenderOptions`, `PdfOptions`, `EpubOptions`, `CbzOptions`, `TiffOptions`, `SegmentOptions`, `ResourceLimits`, `ParseOptions`, `ValidateOptions`, `IngestPolicy`, `TileRenderControls`, `HocrOptions`, `AltoOptions`, `OcrOptions`, `CacheBudgetOptions` |
-| `djvu-jb2` | `Jb2EncodeOptions` |
+| `djvu-jb2` | `Jb2EncodeOptions`, `AlignedRefine` |
 | `djvu-iw44` | `Iw44EncodeOptions` |
 
 Each of them has a `Default` value and one `with_<field>` method per field.
@@ -777,8 +784,9 @@ The data structs stay as they were, and a struct literal still builds them:
 `FgbzColor`, `PageInfo`, `TextLayer`, `TextZone`, `Paragraph`,
 `DjVuBookmark`, `DjVuMetadata`, `Highlight`, `Border`, `EditRequest`,
 `ComponentId`, `ComponentDirectoryEntry`, `EncodedChunk`, `InfoChunk` and
-`DjvuFile`. (`MapArea` and `Annotation` have constructors since
-[0.36.0](#0360).)
+`DjvuFile`. (`MapArea` and `Annotation` are not on this list: they became
+`#[non_exhaustive]` and gained constructors in 1.0.0. See
+[`Annotation` and `MapArea` are built with methods](#annotation-and-maparea-are-built-with-methods).)
 
 ### A `match` on an options enum needs a `_` arm
 
@@ -1677,6 +1685,184 @@ fn is_clean(data: &[u8]) -> bool {
     // Before: `ValidateOptions::default().with_strict(true)`
     let report = validate(data, &ValidateOptions::default());
     report.is_valid() && report.summary().warnings == 0
+}
+```
+
+### `Annotation` and `MapArea` are built with methods
+
+Both structs grew a field in 0.36.0, and a later 1.x release can add another.
+They are now `#[non_exhaustive]`: your code can still read and assign their
+fields, but a struct literal, with or without `..Default::default()`, no
+longer compiles outside djvu-rs. The constructors that the 0.36.0 section of
+earlier guides promised did not exist. They exist now:
+
+- `MapArea::new(shape)` sets the shape. The link, description, target,
+  border, highlight and extra forms start empty. `with_url`, `with_target`,
+  `with_description`, `with_shape`, `with_border`, `with_highlight` and
+  `with_extra` set one field each.
+- `Annotation::new()` is the same as `Annotation::default()`. `with_background`,
+  `with_zoom`, `with_mode` and `with_extra` set one field each.
+
+The serde form of both structs did not change.
+
+`ocr_tesseract::TesseractBackend` (feature `ocr-tesseract`) and
+`djvu_jb2::encode::AlignedRefine` are `#[non_exhaustive]` for the same
+reason. Keep building a `TesseractBackend` with `TesseractBackend::new()` or
+`TesseractBackend::with_tessdata(path)`; its `tessdata_dir` field stays
+public. `AlignedRefine` has a `Default` (the settings of
+`AlignedRefine::LOSSLESS`) and the methods `with_max_dim_delta`,
+`with_max_hamming_fraction` and `with_add_to_dict`.
+
+Before:
+
+```rust,compile_fail
+use djvu_rs::annotation::{Annotation, MapArea, Rect, Shape};
+
+fn link() -> MapArea {
+    MapArea {
+        url: "#12".to_string(),
+        target: None,
+        description: String::new(),
+        shape: Shape::Rect(Rect { x: 10, y: 10, width: 200, height: 40 }),
+        border: None,
+        highlight: None,
+        extra: Vec::new(),
+    }
+}
+
+fn zoomed() -> Annotation {
+    Annotation { zoom: Some(100), ..Annotation::default() }
+}
+```
+
+After:
+
+```rust
+use djvu_rs::annotation::{Annotation, MapArea, Rect, Shape};
+
+fn link() -> MapArea {
+    MapArea::new(Shape::Rect(Rect { x: 10, y: 10, width: 200, height: 40 }))
+        .with_url("#12".to_string())
+}
+
+fn zoomed() -> Annotation {
+    Annotation::new().with_zoom(Some(100))
+}
+```
+
+### Options structs that can grow are no longer `Copy`
+
+`ParseOptions`, `CacheBudgetOptions`, `IngestPolicy`, `ValidateOptions`,
+`Iw44EncodeOptions` and `Jb2EncodeOptions` keep `Clone`, `Debug` and, where
+they had them, `Default`, `PartialEq` and `Eq`. They lose `Copy`. A later 1.x
+release can then add a field that is not `Copy`, such as a hook or a `Vec`,
+without a break.
+
+Where your code copied one of them, borrow it or call `.clone()`. Most
+functions already take these structs by reference (`&ParseOptions`,
+`&ValidateOptions`, `&Jb2EncodeOptions`). The `png_io` functions that end in
+`_with_policy`, `png_io::decode_tiff_file_to_bitmaps` and
+`LazyTiffPages::new` take an `IngestPolicy` by value, so a loop that reuses
+one policy clones it.
+
+Before:
+
+```rust,compile_fail
+use djvu_rs::ingest::IngestPolicy;
+use djvu_rs::png_io::decode_image_to_pixmap_with_policy;
+
+fn decode_all(paths: &[std::path::PathBuf], policy: IngestPolicy) {
+    for path in paths {
+        let _ = decode_image_to_pixmap_with_policy(path, policy);
+    }
+}
+```
+
+After:
+
+```rust
+use djvu_rs::ingest::IngestPolicy;
+use djvu_rs::png_io::decode_image_to_pixmap_with_policy;
+
+fn decode_all(paths: &[std::path::PathBuf], policy: &IngestPolicy) {
+    for path in paths {
+        let _ = decode_image_to_pixmap_with_policy(path, policy.clone());
+    }
+}
+```
+
+### `OptimizationRequest::max_ssim_loss` is an `f64`
+
+The field and `with_max_ssim_loss` held an `f32`, but every value the
+optimizer reports (`ssim`, `ssim_loss`, `min_ssim`) is an `f64`. A limit of
+`0.02f32` widened to `0.019999999552965164`, so a loss equal to the limit you
+typed could fail the check. The limit is now an `f64` and the check is exact.
+The command line option `--max-ssim-loss` reads an `f64` as well.
+
+Before:
+
+```rust,compile_fail
+use djvu_rs::optimizer::OptimizationRequest;
+
+fn request(limit: f32) -> OptimizationRequest {
+    OptimizationRequest::archival().with_max_ssim_loss(limit)
+}
+```
+
+After:
+
+```rust
+use djvu_rs::optimizer::OptimizationRequest;
+
+fn request(limit: f64) -> OptimizationRequest {
+    OptimizationRequest::archival().with_max_ssim_loss(limit)
+}
+```
+
+### `OcrBackend` requires `Send + Sync`
+
+The trait is now `pub trait OcrBackend: Send + Sync`. A caller can share one
+backend between threads, or hold a `Box<dyn OcrBackend>` in a type that
+crosses threads. Adding the bound after 1.0.0 would break every implementor,
+so it is part of the trait now. All backends in djvu-rs already satisfy it.
+If your own backend holds a handle that is not thread-safe, wrap the handle in
+a `Mutex`.
+
+Before:
+
+```rust,compile_fail
+use std::cell::RefCell;
+use djvu_rs::ocr::{OcrBackend, OcrError, OcrOptions};
+use djvu_rs::{Pixmap, text::TextLayer};
+
+struct Counting {
+    calls: RefCell<u32>,
+}
+
+impl OcrBackend for Counting {
+    fn recognize(&self, _: &Pixmap, _: &OcrOptions) -> Result<TextLayer, OcrError> {
+        *self.calls.borrow_mut() += 1;
+        Ok(TextLayer { text: String::new(), zones: Vec::new() })
+    }
+}
+```
+
+After:
+
+```rust
+use std::sync::Mutex;
+use djvu_rs::ocr::{OcrBackend, OcrError, OcrOptions};
+use djvu_rs::{Pixmap, text::TextLayer};
+
+struct Counting {
+    calls: Mutex<u32>,
+}
+
+impl OcrBackend for Counting {
+    fn recognize(&self, _: &Pixmap, _: &OcrOptions) -> Result<TextLayer, OcrError> {
+        *self.calls.lock().unwrap() += 1;
+        Ok(TextLayer { text: String::new(), zones: Vec::new() })
+    }
 }
 ```
 
