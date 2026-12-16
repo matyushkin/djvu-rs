@@ -66,7 +66,7 @@ extern crate alloc;
 // Compile every ```rust block in README.md and docs/guide.md as a doctest, so
 // the docs cannot drift from the public API (the `from_mmap` class of
 // staleness). Gated on the feature union the examples need; exercised by
-// `cargo test --doc --features cli,tiff,async,serde,image,epub`
+// `cargo test --doc --features cli,tiff,async,serde,image-0_25,epub`
 // in scripts/check.sh and CI (nextest does not run doctests).
 #[cfg(all(
     doctest,
@@ -74,7 +74,7 @@ extern crate alloc;
     feature = "tiff",
     feature = "async",
     feature = "serde",
-    feature = "image",
+    feature = "image-0_25",
     feature = "epub"
 ))]
 #[doc = include_str!("../README.md")]
@@ -86,7 +86,7 @@ pub struct ReadmeDoctests;
     feature = "tiff",
     feature = "async",
     feature = "serde",
-    feature = "image",
+    feature = "image-0_25",
     feature = "epub"
 ))]
 #[doc = include_str!("../docs/guide.md")]
@@ -438,7 +438,7 @@ pub mod export_async;
 /// first-class image sources in the `image` crate ecosystem.
 ///
 /// Key types: [`image_compat::DjVuDecoder`], [`image_compat::ImageCompatError`].
-#[cfg(feature = "image")]
+#[cfg(feature = "image-0_25")]
 pub mod image_compat;
 
 /// hOCR and ALTO XML serialization for the text layer.

@@ -105,7 +105,10 @@ async = ["dep:tokio", "dep:async-stream", "dep:futures-core", "std"]
 parallel = ["dep:rayon", "std", "djvu-bzz/parallel", "djvu-iw44/parallel", "djvu-jb2/parallel"]
 mmap = ["dep:memmap2", "std"]
 serde = ["dep:serde"]
-image = ["dep:image", "std"]
+# `image_compat` puts types of the `image` crate into the public API, so the
+# feature carries that crate's version. A breaking release of `image` gets a
+# new feature next to this one (docs/api-compatibility.md, "Third-party types").
+image-0_25 = ["dep:image", "std"]
 wasm = ["dep:wasm-bindgen", "dep:js-sys", "std"]
 # Lazy Range-based document open for the browser (#588): a JS-supplied
 # `(offset, len) -> Promise<Uint8Array>` reader drives the native

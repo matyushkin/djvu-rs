@@ -182,7 +182,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### image-rs integration
 
-Requires the `image` feature flag: `djvu-rs = { version = "…", features = ["image"] }`.
+Requires the `image-0_25` feature flag: `djvu-rs = { version = "…", features = ["image-0_25"] }`.
+The feature name carries the version of the `image` crate that it supports.
 
 ```rust,no_run
 use djvu_rs::{DjVuDocument, image_compat::DjVuDecoder};

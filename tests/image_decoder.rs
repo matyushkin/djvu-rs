@@ -1,8 +1,8 @@
 //! Integration tests for `image::ImageDecoder` implementation.
 //!
-//! These tests require the `image` feature flag to be enabled.
+//! These tests require the `image-0_25` feature flag to be enabled.
 
-#[cfg(feature = "image")]
+#[cfg(feature = "image-0_25")]
 mod image_tests {
     use std::path::PathBuf;
 

@@ -51,7 +51,7 @@ should land. *Status* is filled in as pull requests merge.
 |---|---------|--------|--------|
 | C1 | `zip` 9: `cbz::write_pages*` take `&mut ZipWriter`; `CbzError::Zip`, `EpubError::Zip` and their `From<ZipError>`. | `pub(crate)` the writers, add `djvu_to_cbz_writer_with_observer`; opaque error or `Io`. | #1047 |
 | C2 | `tiff` 0.11: `impl From<tiff::TiffError> for TiffError`. | Remove; convert in a private helper. | |
-| C3 | `image` 0.25: `image_compat` implements `image::ImageDecoder`. | Version the feature (`image-0_25`) or make it experimental; write the third-party rule into §1. | |
+| C3 | `image` 0.25: `image_compat` implements `image::ImageDecoder`. | Version the feature (`image-0_25`) or make it experimental; write the third-party rule into §1. **Decided:** the feature is `image-0_25`. | #1060 |
 | C4 | Encoders that cannot fail: `encode_iw44_*`, `encode_jb2*`, `encode_djvm_bundle_jb2*` (`expect`), `smmr::encode_smmr`, `text_encode::encode_text_layer` truncate sizes with `as`. | Return `Result`, or make them `pub(crate)` behind a checked wrapper. | |
 
 ## D. Internals to hide

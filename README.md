@@ -176,7 +176,7 @@ they feed viewers. The CLI and Python are strict by default and take
 | `parallel` | disabled | Parallel multi-page render via `rayon` (`render_pages_parallel`) |
 | `mmap` | disabled | Memory-mapped file I/O via `memmap2` (`MmapDocument::open`, an `unsafe` function: the file must not change while it is open) |
 | `serde` | disabled | `Serialize` + `Deserialize` for all public data types |
-| `image` | disabled | `image::ImageDecoder` impl via `DjVuDecoder` — integrates with the `image` crate |
+| `image-0_25` | disabled | `image::ImageDecoder` impl via `DjVuDecoder` — integrates with the `image` crate, version 0.25 |
 | `epub` | disabled | EPUB 3 export via `djvu_to_epub` — page images, text overlay, bookmarks as nav (owns `zip`) |
 | `wasm` | disabled | WebAssembly bindings via `wasm-bindgen` (`WasmDocument`, `WasmPage`); their contract is the npm package, not the Rust API |
 | `wasm-lazy` | disabled | Lazy Range-based document loading in the browser: a JS `(offset, len)` reader fetches only the pages you open |

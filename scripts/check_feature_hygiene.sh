@@ -23,7 +23,7 @@ forbidden=(
   tokio         # async
   rayon         # parallel
   memmap2       # mmap
-  image         # image
+  image         # image-0_25
   wasm-bindgen  # wasm
   tesseract     # ocr-tesseract
   tract-onnx    # ocr-onnx
