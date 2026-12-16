@@ -24,7 +24,7 @@ impl AlphaCompositing {
     /// blends every non-opaque pixel onto the solid background with
     /// deterministic integer rounding and sets its alpha to 255:
     /// `out = (c·a + bg·(255 − a) + 127) / 255`.
-    pub fn apply(&self, rgba: &mut [u8]) {
+    pub(crate) fn apply(&self, rgba: &mut [u8]) {
         let Self::CompositeOnBackground { red, green, blue } = *self else {
             return;
         };
@@ -105,14 +105,15 @@ impl IngestPolicy {
 impl IngestPolicy {
     /// Reduce one big-endian 16-bit channel sample to 8 bits.
     #[inline]
-    pub fn downsample_u16_be(&self, hi: u8, lo: u8) -> u8 {
+    pub(crate) fn downsample_u16_be(&self, hi: u8, lo: u8) -> u8 {
         let _ = (self.depth_downconversion, lo);
         hi
     }
 
     /// Reduce one native-endian 16-bit channel sample to 8 bits.
     #[inline]
-    pub fn downsample_u16(&self, sample: u16) -> u8 {
+    #[cfg(feature = "tiff")]
+    pub(crate) fn downsample_u16(&self, sample: u16) -> u8 {
         let _ = self.depth_downconversion;
         (sample >> 8) as u8
     }

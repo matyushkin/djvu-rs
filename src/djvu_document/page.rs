@@ -350,6 +350,7 @@ impl DjVuPage {
     /// Takes `&self` since 0.33, for the same reason as
     /// [`evict_render_cache`](Self::evict_render_cache).
     #[cfg(feature = "std")]
+    #[doc(hidden)]
     pub fn downgrade_render_cache(&self) {
         if let Some(layers) = self.render_layers.get() {
             layers.downgrade();
@@ -731,6 +732,7 @@ impl DjVuPage {
     /// Falls back to a plain `Smmr` mask (without blit indices) when only an
     /// `Smmr` chunk is present; in that case all blit indices are set to `0`.
     /// Returns `Ok(None)` if the page has neither chunk.
+    #[doc(hidden)]
     pub fn extract_mask_indexed(
         &self,
     ) -> Result<Option<(crate::bitmap::Bitmap, Vec<i32>)>, DocError> {

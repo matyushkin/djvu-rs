@@ -87,6 +87,7 @@ pub fn cluster_shared_symbols_from_refs(pages: &[&Bitmap], page_threshold: usize
 ///
 /// Provided for corpus benchmarking — most callers want
 /// [`cluster_shared_symbols`].
+#[doc(hidden)]
 pub fn cluster_shared_symbols_tunable(
     pages: &[Bitmap],
     page_threshold: usize,

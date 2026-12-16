@@ -176,6 +176,7 @@ pub fn decode_downsampled(
 /// `blit_map[y * width + x]` holds the blit record index for each foreground
 /// pixel, or `-1` for background. This is used by the FGbz palette to assign
 /// per-glyph colors.
+#[doc(hidden)]
 pub fn decode_indexed(
     data: &[u8],
     shared_dict: Option<&Jb2Dict>,

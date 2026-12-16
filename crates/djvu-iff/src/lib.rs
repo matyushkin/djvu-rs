@@ -536,6 +536,7 @@ fn emit_chunk_inner(chunk: &Chunk, out: &mut Vec<u8>, suppress_inner_pad: bool) 
 /// and `emit` can never disagree — a guarantee callers that pre-compute byte
 /// offsets (e.g. DIRM offset recomputation in the document mutator) rely on for
 /// correctness.
+#[doc(hidden)]
 pub fn emitted_size(chunk: &Chunk) -> usize {
     emitted_size_inner(chunk, false)
 }
@@ -544,6 +545,7 @@ pub fn emitted_size(chunk: &Chunk) -> usize {
 /// word-alignment pad: the 8-byte header plus the declared length.
 ///
 /// This is the component size a bundled `DIRM` records for a `FORM`.
+#[doc(hidden)]
 pub fn framed_size(chunk: &Chunk) -> usize {
     emitted_size_inner(chunk, true)
 }
@@ -574,6 +576,7 @@ fn emitted_size_inner(chunk: &Chunk, suppress_inner_pad: bool) -> usize {
 
 /// One child for [`partial_emit`]: a parsed [`Chunk`] to re-frame, a verbatim
 /// byte slice copied as-is, or a nested `FORM` container framed from its body.
+#[doc(hidden)]
 pub enum EmitPart<'a> {
     /// Re-frame this chunk through the canonical emitter (8-byte header,
     /// payload, word-alignment pad).
@@ -602,6 +605,7 @@ pub enum EmitPart<'a> {
 /// framing rules as [`emit`] / [`emitted_size`], so the three can't drift.
 ///
 /// Returns `None` if the assembled FORM payload exceeds `u32::MAX`.
+#[doc(hidden)]
 pub fn partial_emit(secondary_id: ChunkId, parts: &[EmitPart<'_>]) -> Option<Vec<u8>> {
     partial_emit_with_offsets(secondary_id, parts).map(|(bytes, _)| bytes)
 }
@@ -623,6 +627,7 @@ pub fn partial_emit(secondary_id: ChunkId, parts: &[EmitPart<'_>]) -> Option<Vec
 ///
 /// Returns `None` if the assembled FORM payload (or any [`EmitPart::Form`]
 /// body) exceeds `u32::MAX`.
+#[doc(hidden)]
 pub fn partial_emit_with_offsets(
     secondary_id: ChunkId,
     parts: &[EmitPart<'_>],

@@ -373,11 +373,11 @@ pub struct ProgressEvent {
 }
 
 /// A progress hook shared by an [`Optimizer`] and its clones.
-pub type ProgressHook = Arc<dyn Fn(&ProgressEvent) + Send + Sync>;
+pub(crate) type ProgressHook = Arc<dyn Fn(&ProgressEvent) + Send + Sync>;
 
 /// A cancellation hook shared by an [`Optimizer`] and its clones. It returns
 /// `true` once the run should stop.
-pub type CancelHook = Arc<dyn Fn() -> bool + Send + Sync>;
+pub(crate) type CancelHook = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// High-level optimizer configured with one typed request.
 ///

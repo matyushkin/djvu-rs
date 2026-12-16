@@ -711,7 +711,7 @@ fn estimate_resources(data: &[u8], records: &[ChunkRecord]) -> ResourceEstimate 
 /// Returns the first exceeded limit as a typed error naming
 /// `operation` (for example `"document.parse"`). When the IFF walk fails,
 /// returns `Ok(None)` so the caller can surface the structural parse error.
-pub fn check_document_limits(
+pub(crate) fn check_document_limits(
     data: &[u8],
     limits: &ResourceLimits,
     operation: &'static str,
@@ -1745,8 +1745,8 @@ mod tests {
         assert_eq!(err.axis, ResourceLimitAxis::PagePixels);
     }
 
-    /// [`check_document_limits`] is the typed-error API surfaced to library
-    /// callers (`ParseOptions::limits`), distinct from the `Finding`-based
+    /// [`check_document_limits`] is the crate-internal typed-error check
+    /// behind `ParseOptions::limits`. It is distinct from the `Finding`-based
     /// `validate_resources` path exercised above. Each axis must be checked
     /// independently and report itself, not fall through to a later one.
     #[test]
