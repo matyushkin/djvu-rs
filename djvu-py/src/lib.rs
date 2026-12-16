@@ -542,6 +542,7 @@ fn pdf_options(
     adaptive: bool,
     ccitt_g4: bool,
     mrc: bool,
+    pages: Option<Vec<usize>>,
 ) -> PdfOptions {
     PdfOptions::default()
         .with_jpeg_quality(jpeg_quality)
@@ -549,6 +550,7 @@ fn pdf_options(
         .with_adaptive_raster(adaptive)
         .with_ccitt_g4(ccitt_g4)
         .with_mrc(mrc)
+        .with_pages(pages)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -561,6 +563,7 @@ fn epub_options(
     reflowable_text: bool,
     jpeg_quality: Option<u8>,
     adaptive: bool,
+    pages: Option<Vec<usize>>,
 ) -> EpubOptions {
     EpubOptions::default()
         .with_title(title.to_owned())
@@ -571,6 +574,7 @@ fn epub_options(
         .with_reflowable_text(reflowable_text)
         .with_jpeg_quality(jpeg_quality)
         .with_adaptive(adaptive)
+        .with_pages(pages)
 }
 
 /// Map a rotation in degrees onto the render enum. Only quarter turns exist.
@@ -586,7 +590,12 @@ fn user_rotation(degrees: i32) -> PyResult<UserRotation> {
     }
 }
 
-fn tiff_options(mode: &str, scale: f32, bilevel_compression: &str) -> PyResult<TiffOptions> {
+fn tiff_options(
+    mode: &str,
+    scale: f32,
+    bilevel_compression: &str,
+    pages: Option<Vec<usize>>,
+) -> PyResult<TiffOptions> {
     let mode = match mode {
         "color" => TiffMode::Color,
         "bilevel" => TiffMode::Bilevel,
@@ -608,7 +617,8 @@ fn tiff_options(mode: &str, scale: f32, bilevel_compression: &str) -> PyResult<T
     Ok(TiffOptions::default()
         .with_mode(mode)
         .with_scale(scale)
-        .with_bilevel_compression(bilevel_compression))
+        .with_bilevel_compression(bilevel_compression)
+        .with_pages(pages))
 }
 
 /// A DjVu document.
@@ -697,10 +707,13 @@ impl Document {
     ///         whichever is smaller.
     ///     mrc: Embed the background layer alone and repaint the text from
     ///         the mask, instead of embedding the composited page.
+    ///     pages: 0-based page numbers to export, in the order given. None
+    ///         exports every page. A page may repeat. Bookmarks that point at
+    ///         a page left out are dropped.
     ///
     /// The PDF carries an invisible text layer, the bookmarks and the links.
     /// Use `write_pdf` for a long book: it holds one page at a time.
-    #[pyo3(signature = (dpi=150, jpeg_quality=80, adaptive=false, ccitt_g4=false, mrc=false))]
+    #[pyo3(signature = (dpi=150, jpeg_quality=80, adaptive=false, ccitt_g4=false, mrc=false, pages=None))]
     fn to_pdf<'py>(
         &self,
         py: Python<'py>,
@@ -709,8 +722,9 @@ impl Document {
         adaptive: bool,
         ccitt_g4: bool,
         mrc: bool,
+        pages: Option<Vec<usize>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let opts = pdf_options(dpi, jpeg_quality, adaptive, ccitt_g4, mrc);
+        let opts = pdf_options(dpi, jpeg_quality, adaptive, ccitt_g4, mrc, pages);
         let buf = py.detach(|| {
             djvu_rs::pdf::djvu_to_pdf_with_options(self.inner.inner(), &opts)
                 .map_err(|e| ExportError::new_err(format!("PDF export failed: {e}")))
@@ -722,7 +736,7 @@ impl Document {
     ///
     /// Takes the same arguments as `to_pdf`. Holds one page at a time, so the
     /// memory it needs does not grow with the page count.
-    #[pyo3(signature = (path, dpi=150, jpeg_quality=80, adaptive=false, ccitt_g4=false, mrc=false))]
+    #[pyo3(signature = (path, dpi=150, jpeg_quality=80, adaptive=false, ccitt_g4=false, mrc=false, pages=None))]
     #[allow(clippy::too_many_arguments)]
     fn write_pdf(
         &self,
@@ -733,8 +747,9 @@ impl Document {
         adaptive: bool,
         ccitt_g4: bool,
         mrc: bool,
+        pages: Option<Vec<usize>>,
     ) -> PyResult<()> {
-        let opts = pdf_options(dpi, jpeg_quality, adaptive, ccitt_g4, mrc);
+        let opts = pdf_options(dpi, jpeg_quality, adaptive, ccitt_g4, mrc, pages);
         let sink = create(path)?;
         py.detach(|| {
             let mut sink = sink;
@@ -755,9 +770,12 @@ impl Document {
     ///         image, for readers that prefer flowing text.
     ///     jpeg_quality: 1-100 for JPEG page images, or None for PNG.
     ///     adaptive: Encode each page both ways and keep the smaller one.
+    ///     pages: 0-based page numbers to export, in the order given. None
+    ///         exports every page. A page may repeat. Table-of-contents
+    ///         entries that point at a page left out are dropped.
     #[pyo3(signature = (dpi=150, title="DjVu Document", author="",
                         language="en", modified=None, reflowable_text=false,
-                        jpeg_quality=None, adaptive=false))]
+                        jpeg_quality=None, adaptive=false, pages=None))]
     #[allow(clippy::too_many_arguments)]
     fn to_epub<'py>(
         &self,
@@ -770,6 +788,7 @@ impl Document {
         reflowable_text: bool,
         jpeg_quality: Option<u8>,
         adaptive: bool,
+        pages: Option<Vec<usize>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
         let opts = epub_options(
             dpi,
@@ -780,6 +799,7 @@ impl Document {
             reflowable_text,
             jpeg_quality,
             adaptive,
+            pages,
         );
         let buf = py.detach(|| {
             djvu_rs::epub::djvu_to_epub(self.inner.inner(), &opts)
@@ -793,7 +813,7 @@ impl Document {
     /// Takes the same arguments as `to_epub`.
     #[pyo3(signature = (path, dpi=150, title="DjVu Document", author="",
                         language="en", modified=None, reflowable_text=false,
-                        jpeg_quality=None, adaptive=false))]
+                        jpeg_quality=None, adaptive=false, pages=None))]
     #[allow(clippy::too_many_arguments)]
     fn write_epub(
         &self,
@@ -807,6 +827,7 @@ impl Document {
         reflowable_text: bool,
         jpeg_quality: Option<u8>,
         adaptive: bool,
+        pages: Option<Vec<usize>>,
     ) -> PyResult<()> {
         let opts = epub_options(
             dpi,
@@ -817,6 +838,7 @@ impl Document {
             reflowable_text,
             jpeg_quality,
             adaptive,
+            pages,
         );
         let sink = create(path)?;
         py.detach(|| {
@@ -890,15 +912,18 @@ impl Document {
     ///     bilevel_compression: "deflate" or "g4". "g4" is the archival
     ///         choice for scans and is usually much smaller. It applies only
     ///         in "bilevel" mode.
-    #[pyo3(signature = (mode="color", scale=1.0, bilevel_compression="deflate"))]
+    ///     pages: 0-based page numbers to export, in the order given. None
+    ///         exports every page. A page may repeat.
+    #[pyo3(signature = (mode="color", scale=1.0, bilevel_compression="deflate", pages=None))]
     fn to_tiff<'py>(
         &self,
         py: Python<'py>,
         mode: &str,
         scale: f32,
         bilevel_compression: &str,
+        pages: Option<Vec<usize>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let opts = tiff_options(mode, scale, bilevel_compression)?;
+        let opts = tiff_options(mode, scale, bilevel_compression, pages)?;
         let buf = py.detach(|| {
             djvu_rs::tiff_export::djvu_to_tiff(self.inner.inner(), &opts)
                 .map_err(|e| ExportError::new_err(format!("TIFF export failed: {e}")))
@@ -910,7 +935,7 @@ impl Document {
     /// `path`.
     ///
     /// Takes the same arguments as `to_tiff`.
-    #[pyo3(signature = (path, mode="color", scale=1.0, bilevel_compression="deflate"))]
+    #[pyo3(signature = (path, mode="color", scale=1.0, bilevel_compression="deflate", pages=None))]
     fn write_tiff(
         &self,
         py: Python<'_>,
@@ -918,8 +943,9 @@ impl Document {
         mode: &str,
         scale: f32,
         bilevel_compression: &str,
+        pages: Option<Vec<usize>>,
     ) -> PyResult<()> {
-        let opts = tiff_options(mode, scale, bilevel_compression)?;
+        let opts = tiff_options(mode, scale, bilevel_compression, pages)?;
         let sink = create(path)?;
         py.detach(|| {
             let mut sink = sink;

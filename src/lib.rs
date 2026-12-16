@@ -368,6 +368,11 @@ pub mod export_control;
 ))]
 mod export_job;
 
+/// Which bookmarks a PDF or EPUB export keeps when it writes a page
+/// selection, or stops at a cancel, and where each one points.
+#[cfg(all(feature = "std", any(feature = "pdf", feature = "epub")))]
+mod export_outline;
+
 /// Test-only sinks and observers for the export tests.
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod export_test_support;

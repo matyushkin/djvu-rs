@@ -1,6 +1,44 @@
 use super::*;
+use crate::djvu_document::DjVuBookmark;
 use crate::export_common::PageNames;
+use crate::export_outline::{OutputPages, select};
 use crate::export_test_support::RecordingObserver;
+
+/// The bookmarks an output of `count` pages keeps when it holds the pages
+/// `0..count` in order, with the default page names.
+fn kept_bookmarks(
+    bookmarks: &[DjVuBookmark],
+    count: usize,
+) -> Vec<crate::export_outline::OutlineItem<'_>> {
+    let pages: Vec<usize> = (0..count).collect();
+    select(
+        bookmarks,
+        &PageNames::default(),
+        &OutputPages::new(count, &pages),
+    )
+}
+
+/// The destination entry of a bookmark with `url` in an output whose pages
+/// have the object ids `page_ids`; empty when the bookmark is dropped.
+fn resolve_bookmark_dest(url: &str, page_ids: &[usize], names: &PageNames) -> String {
+    let bookmarks = [DjVuBookmark {
+        title: "t".into(),
+        url: url.into(),
+        children: vec![],
+    }];
+    let pages: Vec<usize> = (0..page_ids.len()).collect();
+    let items = select(&bookmarks, names, &OutputPages::new(page_ids.len(), &pages));
+    items
+        .first()
+        .map(|item| bookmark_dest(item, page_ids))
+        .unwrap_or_default()
+}
+
+/// The number of outline items of `bookmarks` in a document of three pages
+/// that an output holds whole.
+fn count_outline_items(bookmarks: &[DjVuBookmark]) -> usize {
+    crate::export_outline::count(&kept_bookmarks(bookmarks, 3))
+}
 
 #[test]
 fn test_pdf_escape_string() {
@@ -420,6 +458,7 @@ fn dct_pdf_is_smaller_than_deflate_pdf() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .expect("DCT conversion must succeed");
@@ -431,6 +470,7 @@ fn dct_pdf_is_smaller_than_deflate_pdf() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .expect("FlateDecode conversion must succeed");
@@ -454,6 +494,7 @@ fn pdf_with_dct_contains_dctdecode_marker() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .unwrap();
@@ -473,6 +514,7 @@ fn pdf_without_dct_has_no_dctdecode() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .unwrap();
@@ -493,6 +535,7 @@ fn default_djvu_to_pdf_is_dct() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .unwrap();
@@ -930,6 +973,7 @@ fn lower_output_dpi_produces_smaller_pdf() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .unwrap();
@@ -941,6 +985,7 @@ fn lower_output_dpi_produces_smaller_pdf() {
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
+            pages: None,
         },
     )
     .unwrap();
@@ -1180,7 +1225,8 @@ fn build_outline_with_nested_children_sets_first_last_count() {
     let page_ids = [10usize, 20, 30];
     let mut pdf = Vec::new();
     let mut w = PdfWriter::new(&mut pdf).unwrap();
-    let outline_id = build_outline(&mut w, &bookmarks, &page_ids, &PageNames::default()).unwrap();
+    let items = kept_bookmarks(&bookmarks, page_ids.len());
+    let outline_id = build_outline(&mut w, &items, &page_ids).unwrap();
     assert!(
         outline_id.is_some(),
         "nested bookmarks must produce an outline"
@@ -1342,4 +1388,251 @@ fn outline_resolves_links_through_page_titles() {
     };
     assert_eq!(dest("Chapter 1"), kids[2]);
     assert_eq!(dest("Preface"), kids[1]);
+}
+
+// ── Page selection ────────────────────────────────────────────────────────
+
+/// What a test reads back from a PDF the writer closed properly.
+#[derive(Debug)]
+struct PdfFacts {
+    /// Object id of each page, in page order.
+    page_ids: Vec<usize>,
+    /// The `/MediaBox` text of each page, in page order.
+    media_boxes: Vec<String>,
+    /// `(title, destination page object id)` of each outline item, in file
+    /// order; the destination is `None` for a heading or a URI action.
+    outline: Vec<(String, Option<usize>)>,
+}
+
+/// Check that `pdf` is a complete file (header, every xref entry at its
+/// object, trailer) and read its pages and outline.
+fn read_pdf(pdf: &[u8]) -> PdfFacts {
+    assert!(pdf.starts_with(b"%PDF-"), "missing header");
+    assert!(pdf.ends_with(b"%%EOF\n"), "missing end marker");
+    let find_last = |needle: &[u8]| {
+        pdf.windows(needle.len())
+            .rposition(|w| w == needle)
+            .unwrap_or_else(|| panic!("missing {}", String::from_utf8_lossy(needle)))
+    };
+    let startxref = find_last(b"startxref\n") + b"startxref\n".len();
+    let xref_offset: usize = String::from_utf8_lossy(&pdf[startxref..])
+        .lines()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(pdf[xref_offset..].starts_with(b"xref\n"));
+    let table = String::from_utf8_lossy(&pdf[xref_offset..]).into_owned();
+    let mut lines = table.lines().skip(1);
+    let size: usize = lines
+        .next()
+        .and_then(|l| l.strip_prefix("0 "))
+        .unwrap()
+        .parse()
+        .unwrap();
+    for (id, line) in lines.skip(1).take(size - 1).enumerate() {
+        let id = id + 1;
+        if let Some(offset) = line.strip_suffix(" 00000 n ") {
+            let offset: usize = offset.parse().unwrap();
+            let want = format!("{id} 0 obj\n");
+            assert!(
+                pdf[offset..].starts_with(want.as_bytes()),
+                "xref entry {id} points at the wrong place"
+            );
+        }
+    }
+
+    // The objects of the file hold text keys only; binary streams may break
+    // the lossy text but not the keys searched for here.
+    let text = String::from_utf8_lossy(pdf);
+    let pages_at = text.find("/Type /Pages /Kids [").expect("Pages object");
+    let kids = &text[pages_at + "/Type /Pages /Kids [".len()..];
+    let (kids, rest) = kids.split_once(']').unwrap();
+    let page_ids: Vec<usize> = kids
+        .split(" 0 R")
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().parse().unwrap())
+        .collect();
+    let count: usize = rest
+        .trim_start()
+        .strip_prefix("/Count ")
+        .and_then(|r| r.split_whitespace().next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(count, page_ids.len(), "/Count disagrees with /Kids");
+
+    let media_boxes = text
+        .match_indices("/MediaBox [")
+        .map(|(at, _)| text[at..].split_once(']').unwrap().0.to_string())
+        .collect();
+
+    let outline = text
+        .match_indices("<< /Title (")
+        .map(|(at, _)| {
+            let object = &text[at..];
+            let object = object.split_once("endobj").map_or(object, |(o, _)| o);
+            let title = object["<< /Title (".len()..].split_once(')').unwrap().0;
+            let dest = object
+                .split_once("/Dest [")
+                .map(|(_, d)| d.split_once(" 0 R").unwrap().0.parse::<usize>().unwrap());
+            (title.to_string(), dest)
+        })
+        .collect();
+    PdfFacts {
+        page_ids,
+        media_boxes,
+        outline,
+    }
+}
+
+fn export_selection(doc: &DjVuDocument, pages: &[usize]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let opts = PdfOptions::default().with_pages(Some(pages.to_vec()));
+    djvu_to_pdf_to_writer(doc, &opts, &mut out).expect("export the selection");
+    out
+}
+
+#[test]
+fn a_page_selection_gives_those_pages_in_that_order() {
+    let doc = load_fixture_doc("DjVu3Spec_bundled.djvu");
+    let facts = read_pdf(&export_selection(&doc, &[2, 0, 0]));
+    assert_eq!(facts.page_ids.len(), 3);
+
+    let single = |index| read_pdf(&export_selection(&doc, &[index])).media_boxes;
+    let want: Vec<String> = [2, 0, 0].iter().flat_map(|&index| single(index)).collect();
+    assert_eq!(facts.media_boxes, want);
+}
+
+#[test]
+fn a_selection_of_every_page_is_the_same_file_as_no_selection() {
+    let doc = load_fixture_doc("chicken.djvu");
+    let all: Vec<usize> = (0..doc.page_count()).collect();
+    let mut plain = Vec::new();
+    djvu_to_pdf_to_writer(&doc, &PdfOptions::default(), &mut plain).unwrap();
+    assert_eq!(export_selection(&doc, &all), plain);
+}
+
+#[test]
+fn a_bad_page_selection_writes_no_byte() {
+    let doc = load_fixture_doc("DjVu3Spec_bundled.djvu");
+    let count = doc.page_count();
+    for (pages, want_out_of_range) in [(vec![0, count], true), (vec![], false)] {
+        let mut sink = crate::export_test_support::CountingWriter::default();
+        let opts = PdfOptions::default().with_pages(Some(pages));
+        let error = djvu_to_pdf_to_writer(&doc, &opts, &mut sink).expect_err("must be refused");
+        match error {
+            PdfError::Doc(DocError::PageOutOfRange { index, count: c }) => {
+                assert!(want_out_of_range);
+                assert_eq!((index, c), (count, count));
+            }
+            PdfError::Doc(DocError::EmptyPageSelection) => assert!(!want_out_of_range),
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert_eq!(sink.bytes_written(), 0);
+    }
+}
+
+#[test]
+fn a_run_cancelled_before_the_first_page_writes_no_byte() {
+    let doc = load_fixture_doc("DjVu3Spec_bundled.djvu");
+    let mut sink = crate::export_test_support::CountingWriter::default();
+    let mut observer = RecordingObserver {
+        cancel_after: Some(0),
+        ..RecordingObserver::default()
+    };
+    let error =
+        djvu_to_pdf_to_writer_with_observer(&doc, &PdfOptions::default(), &mut sink, &mut observer)
+            .expect_err("must cancel");
+    assert!(matches!(error, PdfError::Cancelled));
+    assert_eq!(sink.bytes_written(), 0);
+}
+
+#[test]
+fn a_cancelled_run_leaves_a_complete_file_of_the_pages_written() {
+    let doc = load_fixture_doc("DjVu3Spec_bundled.djvu");
+    for written in [1, 2] {
+        let mut out = Vec::new();
+        let mut observer = RecordingObserver {
+            cancel_after: Some(written),
+            ..RecordingObserver::default()
+        };
+        let opts = PdfOptions::default().with_pages(Some(vec![3, 1, 4]));
+        let error = djvu_to_pdf_to_writer_with_observer(&doc, &opts, &mut out, &mut observer)
+            .expect_err("must cancel");
+        assert!(matches!(error, PdfError::Cancelled));
+
+        let facts = read_pdf(&out);
+        assert_eq!(facts.page_ids.len(), written);
+        let whole = read_pdf(&export_selection(&doc, &[3, 1, 4]));
+        assert_eq!(facts.media_boxes[..], whole.media_boxes[..written]);
+    }
+}
+
+/// The bookmark rule of the outline, through the public writer.
+#[test]
+fn the_outline_keeps_a_bookmark_only_for_a_page_in_the_output() {
+    let doc = crate::export_test_support::document_with_bookmarks();
+
+    // Every page: all bookmarks, each to its page.
+    let all = read_pdf(&export_selection(
+        &doc,
+        &(0..doc.page_count()).collect::<Vec<_>>(),
+    ));
+    // The file holds a parent after its children, so compare sorted titles.
+    let titles = |facts: &PdfFacts| -> Vec<String> {
+        let mut titles: Vec<String> = facts.outline.iter().map(|(t, _)| t.clone()).collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(
+        titles(&all),
+        ["Chapter", "Intro", "Part", "Section", "Tail", "Web"]
+    );
+
+    // Pages 3 and 1 (index 2, 0), page 1 twice: `Intro` points at its
+    // first copy, `Part` is a heading over `Chapter`, the rest is dropped.
+    let facts = read_pdf(&export_selection(&doc, &[2, 0, 0]));
+    assert_eq!(titles(&facts), ["Chapter", "Intro", "Part", "Web"]);
+    let dest = |title: &str| {
+        facts
+            .outline
+            .iter()
+            .find(|(t, _)| t == title)
+            .map(|(_, d)| *d)
+            .unwrap()
+    };
+    assert_eq!(dest("Intro"), Some(facts.page_ids[1]));
+    assert_eq!(dest("Part"), None);
+    assert_eq!(dest("Chapter"), Some(facts.page_ids[0]));
+    assert_eq!(dest("Web"), None);
+}
+
+#[test]
+fn a_cancelled_run_keeps_the_outline_of_the_pages_written() {
+    let doc = crate::export_test_support::document_with_bookmarks();
+    let mut out = Vec::new();
+    let mut observer = RecordingObserver {
+        cancel_after: Some(1),
+        ..RecordingObserver::default()
+    };
+    // Page 3 (`Chapter`) is written, page 1 (`Intro`) is not.
+    let opts = PdfOptions::default().with_pages(Some(vec![2, 0]));
+    djvu_to_pdf_to_writer_with_observer(&doc, &opts, &mut out, &mut observer)
+        .expect_err("must cancel");
+
+    let facts = read_pdf(&out);
+    let mut titles: Vec<&str> = facts.outline.iter().map(|(t, _)| t.as_str()).collect();
+    titles.sort();
+    assert_eq!(titles, ["Chapter", "Part", "Web"]);
+    let chapter = facts.outline.iter().find(|(t, _)| t == "Chapter").unwrap();
+    assert_eq!(chapter.1, Some(facts.page_ids[0]));
+}
+
+#[test]
+fn a_document_without_pages_gives_a_pdf_without_pages() {
+    let doc = crate::export_test_support::document_without_pages().expect("empty bundle");
+    let mut out = Vec::new();
+    djvu_to_pdf_to_writer(&doc, &PdfOptions::default(), &mut out).unwrap();
+    assert!(read_pdf(&out).page_ids.is_empty());
 }

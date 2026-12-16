@@ -314,6 +314,7 @@ class Document:
         adaptive: bool = False,
         ccitt_g4: bool = False,
         mrc: bool = False,
+        pages: Optional[Sequence[int]] = None,
     ) -> bytes: ...
     def write_pdf(
         self,
@@ -323,6 +324,7 @@ class Document:
         adaptive: bool = False,
         ccitt_g4: bool = False,
         mrc: bool = False,
+        pages: Optional[Sequence[int]] = None,
     ) -> None: ...
     def to_epub(
         self,
@@ -334,6 +336,7 @@ class Document:
         reflowable_text: bool = False,
         jpeg_quality: Optional[int] = None,
         adaptive: bool = False,
+        pages: Optional[Sequence[int]] = None,
     ) -> bytes: ...
     def write_epub(
         self,
@@ -346,6 +349,7 @@ class Document:
         reflowable_text: bool = False,
         jpeg_quality: Optional[int] = None,
         adaptive: bool = False,
+        pages: Optional[Sequence[int]] = None,
     ) -> None: ...
     def to_cbz(
         self, dpi: int = 150, rotation: int = 0, pages: Optional[Sequence[int]] = None
@@ -362,6 +366,7 @@ class Document:
         mode: Literal["color", "bilevel"] = "color",
         scale: float = 1.0,
         bilevel_compression: Literal["deflate", "g4"] = "deflate",
+        pages: Optional[Sequence[int]] = None,
     ) -> bytes: ...
     def write_tiff(
         self,
@@ -369,6 +374,7 @@ class Document:
         mode: Literal["color", "bilevel"] = "color",
         scale: float = 1.0,
         bilevel_compression: Literal["deflate", "g4"] = "deflate",
+        pages: Optional[Sequence[int]] = None,
     ) -> None: ...
 
 @final

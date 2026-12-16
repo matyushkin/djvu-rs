@@ -67,6 +67,13 @@ pub enum DocError {
     #[error("page index {index} is out of range (document has {count} pages)")]
     PageOutOfRange { index: usize, count: usize },
 
+    /// A page selection for an export names no page.
+    ///
+    /// Returned by the PDF, EPUB, CBZ and TIFF writers for
+    /// `pages: Some(vec![])`, before they write a byte.
+    #[error("the page selection is empty")]
+    EmptyPageSelection,
+
     /// The resolver callback is required for indirect documents but was not provided.
     #[error("indirect DjVu document requires a resolver callback")]
     NoResolver,

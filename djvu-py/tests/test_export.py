@@ -149,6 +149,100 @@ def test_tiff_rejects_an_unknown_compression(doc):
         doc.to_tiff(mode="bilevel", bilevel_compression="lzw")
 
 
+# ---- Page selection ------------------------------------------------------------
+
+
+def _pdf_page_count(data: bytes) -> int:
+    import re
+
+    return len(re.findall(rb"/Type\s*/Page(?![a-z])", data))
+
+
+def _tiff_page_count(data: bytes) -> int:
+    """Walk the IFD chain of a little-endian classic TIFF."""
+    import struct
+
+    assert data[:4] == b"II*\x00"
+    offset = struct.unpack_from("<I", data, 4)[0]
+    count = 0
+    while offset:
+        entries = struct.unpack_from("<H", data, offset)[0]
+        offset = struct.unpack_from("<I", data, offset + 2 + 12 * entries)[0]
+        count += 1
+    return count
+
+
+def test_pdf_page_selection(doc, tmp_path):
+    assert _pdf_page_count(doc.to_pdf(dpi=72)) == 2
+    assert _pdf_page_count(doc.to_pdf(dpi=72, pages=[1])) == 1
+    assert _pdf_page_count(doc.to_pdf(dpi=72, pages=[1, 0, 1])) == 3
+    out = tmp_path / "picked.pdf"
+    doc.write_pdf(str(out), dpi=72, pages=[1, 0])
+    assert out.read_bytes() == doc.to_pdf(dpi=72, pages=[1, 0])
+    assert out.read_bytes() != doc.to_pdf(dpi=72)
+
+
+def test_pdf_every_page_selected_is_the_default(doc):
+    assert doc.to_pdf(dpi=72, pages=range(doc.page_count())) == doc.to_pdf(dpi=72)
+
+
+def test_epub_page_selection(doc, tmp_path):
+    stamp = "2026-01-01T00:00:00Z"
+    data = doc.to_epub(dpi=72, modified=stamp, pages=[1, 0, 1])
+    with zipfile.ZipFile(_as_file(data)) as z:
+        pages = [n for n in z.namelist() if n.endswith(".xhtml") and "page_" in n]
+    assert len(pages) == 3
+    out = tmp_path / "picked.epub"
+    doc.write_epub(str(out), dpi=72, modified=stamp, pages=[1, 0, 1])
+    assert out.read_bytes() == data
+
+
+def test_tiff_page_selection(doc, tmp_path):
+    assert _tiff_page_count(doc.to_tiff(scale=0.25)) == 2
+    assert _tiff_page_count(doc.to_tiff(scale=0.25, pages=[1])) == 1
+    assert _tiff_page_count(doc.to_tiff(scale=0.25, pages=[1, 1, 0])) == 3
+    out = tmp_path / "picked.tiff"
+    doc.write_tiff(str(out), scale=0.25, pages=[1, 0])
+    assert out.read_bytes() == doc.to_tiff(scale=0.25, pages=[1, 0])
+
+
+def test_tiff_page_selection_in_every_bilevel_layout(doc):
+    for compression in ("deflate", "g4"):
+        data = doc.to_tiff(
+            mode="bilevel", scale=0.25, bilevel_compression=compression, pages=[1, 0]
+        )
+        assert data[:4] == b"II*\x00"
+        assert _tiff_page_count(data) == 2
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "epub", "cbz", "tiff"])
+def test_a_page_past_the_end_raises_export_error(doc, fmt):
+    export = getattr(doc, f"to_{fmt}")
+    with pytest.raises(djvu.ExportError):
+        export(pages=[doc.page_count()])
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "epub", "cbz", "tiff"])
+def test_an_empty_selection_raises_export_error(doc, fmt):
+    export = getattr(doc, f"to_{fmt}")
+    with pytest.raises(djvu.ExportError):
+        export(pages=[])
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "epub", "tiff"])
+def test_a_bad_selection_leaves_the_file_empty(doc, tmp_path, fmt):
+    out = tmp_path / f"bad.{fmt}"
+    with pytest.raises(djvu.ExportError):
+        getattr(doc, f"write_{fmt}")(str(out), pages=[doc.page_count()])
+    assert out.stat().st_size == 0
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "epub", "cbz", "tiff"])
+def test_a_negative_page_number_raises(doc, fmt):
+    with pytest.raises((OverflowError, ValueError, TypeError)):
+        getattr(doc, f"to_{fmt}")(pages=[-1])
+
+
 # ---- Shared ------------------------------------------------------------------
 
 

@@ -79,21 +79,21 @@ impl Seek for FailingWriter {
 }
 
 /// A sink that counts output without retaining any bytes.
-#[cfg(feature = "pdf")]
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
 #[derive(Default)]
 pub(crate) struct CountingWriter {
     position: u64,
     len: u64,
 }
 
-#[cfg(feature = "pdf")]
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
 impl CountingWriter {
     pub(crate) fn bytes_written(&self) -> u64 {
         self.len
     }
 }
 
-#[cfg(feature = "pdf")]
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
 impl Write for CountingWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.position = self.position.saturating_add(bytes.len() as u64);
@@ -106,7 +106,7 @@ impl Write for CountingWriter {
     }
 }
 
-#[cfg(feature = "pdf")]
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
 impl Seek for CountingWriter {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         let position = match position {
@@ -119,4 +119,63 @@ impl Seek for CountingWriter {
         })?;
         Ok(self.position)
     }
+}
+
+/// `DjVu3Spec_bundled.djvu` with a table of contents over its first pages.
+///
+/// The bookmarks name pages by number (`#page_N`, 1-based), so a page
+/// selection can keep or lose each of them:
+///
+/// ```text
+/// Intro            page 1 (index 0)
+/// Part             page 2 (index 1)
+///   Chapter        page 3 (index 2)
+///   Section        page 4 (index 3)
+/// Tail             page 5 (index 4)
+/// Web              https://example.com/
+/// ```
+#[cfg(any(feature = "pdf", feature = "epub"))]
+pub(crate) fn document_with_bookmarks() -> crate::djvu_document::DjVuDocument {
+    use crate::djvu_document::{DjVuBookmark, DjVuDocument};
+
+    fn bookmark(title: &str, url: &str, children: Vec<DjVuBookmark>) -> DjVuBookmark {
+        DjVuBookmark {
+            title: title.into(),
+            url: url.into(),
+            children,
+        }
+    }
+
+    let bytes = std::fs::read(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/DjVu3Spec_bundled.djvu"),
+    )
+    .expect("read the bundled fixture");
+    let mut editor = crate::djvu_mut::DjVuDocumentMut::from_bytes(&bytes).expect("open fixture");
+    editor
+        .set_bookmarks(&[
+            bookmark("Intro", "#page_1", vec![]),
+            bookmark(
+                "Part",
+                "#page_2",
+                vec![
+                    bookmark("Chapter", "#page_3", vec![]),
+                    bookmark("Section", "#page_4", vec![]),
+                ],
+            ),
+            bookmark("Tail", "#page_5", vec![]),
+            bookmark("Web", "https://example.com/", vec![]),
+        ])
+        .expect("set bookmarks");
+    DjVuDocument::parse(&editor.into_bytes()).expect("parse edited fixture")
+}
+
+/// A bundled document with no page, if the parser accepts one.
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
+pub(crate) fn document_without_pages() -> Option<crate::djvu_document::DjVuDocument> {
+    let bundle = crate::djvm::DjvmStreamWriter::new(Vec::new(), crate::djvm::DjvmSpool::Memory)
+        .ok()?
+        .finish()
+        .ok()?;
+    crate::djvu_document::DjVuDocument::parse(&bundle).ok()
 }

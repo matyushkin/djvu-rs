@@ -54,14 +54,23 @@ doc.write_cbz('scan.cbz', dpi=200, pages=[0, 1, 2])
 
 # Multi-page TIFF. 'bilevel' with 'g4' is the archival choice for scans.
 doc.write_tiff('scan.tiff', mode='bilevel', bilevel_compression='g4')
+
+# Every format takes `pages`: 0-based numbers, written in the order given.
+doc.write_pdf('first.pdf', pages=[0])
 ```
+
+`pages=None` (the default) exports every page in order. A page may appear
+more than once. An empty list or a number past the last page raises
+`ExportError` before the first byte is written. In PDF and EPUB, a bookmark
+that points at a page left out is dropped; a bookmark with nested bookmarks
+that do have a page stays as a heading without a link.
 
 | Method | Main arguments |
 |---|---|
-| `to_pdf` / `write_pdf` | `dpi=150`, `jpeg_quality=80`, `adaptive=False`, `ccitt_g4=False`, `mrc=False` |
-| `to_epub` / `write_epub` | `dpi=150`, `title`, `author`, `language='en'`, `modified=None`, `reflowable_text=False`, `jpeg_quality=None`, `adaptive=False` |
+| `to_pdf` / `write_pdf` | `dpi=150`, `jpeg_quality=80`, `adaptive=False`, `ccitt_g4=False`, `mrc=False`, `pages=None` |
+| `to_epub` / `write_epub` | `dpi=150`, `title`, `author`, `language='en'`, `modified=None`, `reflowable_text=False`, `jpeg_quality=None`, `adaptive=False`, `pages=None` |
 | `to_cbz` / `write_cbz` | `dpi=150`, `rotation=0`, `pages=None` |
-| `to_tiff` / `write_tiff` | `mode='color'`, `scale=1.0`, `bilevel_compression='deflate'` |
+| `to_tiff` / `write_tiff` | `mode='color'`, `scale=1.0`, `bilevel_compression='deflate'`, `pages=None` |
 
 `dpi=0` in `to_pdf` means the page's own resolution — the largest and slowest
 output. `jpeg_quality=None` gives lossless page images and larger files.
