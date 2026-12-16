@@ -61,6 +61,47 @@ fn error_types_are_send_sync() {
     assert_send_sync::<djvu_rs::djvu_render::RenderError>();
 }
 
+/// The `png_io` decoders return `Box<dyn Error + Send + Sync>`, so their
+/// errors cross thread boundaries. Each coercion below fails to compile if a
+/// function goes back to a plain `Box<dyn Error>`.
+#[test]
+fn png_io_errors_are_send_sync() {
+    use djvu_rs::ingest::IngestPolicy;
+    use djvu_rs::png_io;
+    use std::path::Path;
+
+    type SendSyncError = Box<dyn std::error::Error + Send + Sync>;
+
+    let _: fn(&Path) -> Result<djvu_rs::Pixmap, SendSyncError> = png_io::decode_png_to_pixmap;
+    let _: fn(&Path, IngestPolicy) -> Result<djvu_rs::Pixmap, SendSyncError> =
+        png_io::decode_png_to_pixmap_with_policy;
+    let _: fn(&Path) -> Result<djvu_rs::Pixmap, SendSyncError> = png_io::decode_jpeg_file_to_pixmap;
+    let _: fn(&Path, IngestPolicy) -> Result<djvu_rs::Pixmap, SendSyncError> =
+        png_io::decode_jpeg_file_to_pixmap_with_policy;
+    let _: fn(&Path) -> Result<djvu_rs::Pixmap, SendSyncError> = png_io::decode_image_to_pixmap;
+    let _: fn(&Path, IngestPolicy) -> Result<djvu_rs::Pixmap, SendSyncError> =
+        png_io::decode_image_to_pixmap_with_policy;
+}
+
+/// The TIFF half of `png_io` (needs the `tiff` feature).
+#[cfg(feature = "tiff")]
+#[test]
+fn png_io_tiff_errors_are_send_sync() {
+    use djvu_rs::ingest::IngestPolicy;
+    use djvu_rs::png_io;
+    use std::path::Path;
+
+    type SendSyncError = Box<dyn std::error::Error + Send + Sync>;
+
+    let _: fn(&Path) -> Result<djvu_rs::Pixmap, SendSyncError> = png_io::decode_tiff_file_to_pixmap;
+    let _: fn(&Path, IngestPolicy) -> Result<djvu_rs::Pixmap, SendSyncError> =
+        png_io::decode_tiff_file_to_pixmap_with_policy;
+    let _: fn(&Path, IngestPolicy) -> Result<Vec<djvu_rs::Pixmap>, SendSyncError> =
+        png_io::decode_tiff_file_to_pixmaps;
+    let _: fn(&Path) -> Result<Option<u16>, SendSyncError> = png_io::tiff_file_dpi;
+    let _: fn(&[u8], &Path) -> Result<usize, SendSyncError> = png_io::tiff_file_page_count;
+}
+
 /// The mutable editor is `Send` (it can move between threads); its borrowed
 /// `PageMut` enforces exclusivity via `&mut`, so `Send` is the guarantee we
 /// document, not `Sync` sharing.

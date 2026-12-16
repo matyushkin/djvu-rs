@@ -72,7 +72,9 @@ API shape:
 
 Failure modes:
 
-- Missing or invalid resolver output fails before mutation begins.
+- Missing or invalid resolver output fails before mutation begins. The error
+  names the component (`MutError::ComponentResolve` or `ComponentMalformed`)
+  and keeps the resolver's error, or the IFF parse error, as its `source`.
 - Documents with shared dictionaries, thumbnails, or unsupported component
   types must either be preserved as components in the bundled output or rejected
   with an explicit error.
