@@ -957,6 +957,31 @@ pub fn describe(error: &CbzError) -> String {
 # }
 ```
 
+### Exports check the page selection first and write nothing before the first page
+
+`PdfOptions`, `EpubOptions` and `TiffOptions` now have the `pages` field
+that `CbzOptions` already had. Adding it needs no change in your code. Three
+results of the PDF, EPUB, CBZ and TIFF writers did change:
+
+- An empty page selection is an error. `CbzOptions::pages` set to
+  `Some(vec![])` gave an empty archive; it now gives
+  `CbzError::Doc(DocError::EmptyPageSelection)`. Pass `None` to export every
+  page.
+- The writers check the selection before they write. A page number outside
+  the document gave `DocError::PageOutOfRange` only after the pages in front
+  of it were written; the output sink now stays empty.
+- An export that stops before its first page is ready writes nothing. Such a
+  stop is a cancel or an error on the first page. Before, the sink could hold
+  a PDF header, an 8-byte TIFF header, an empty ZIP archive or the first
+  entries of an EPUB. Code that looked at the sink after such an error must
+  now expect zero bytes.
+
+An export cancelled after one or more pages still returns the `Cancelled`
+error of its format. The sink then holds a complete file with the pages
+written so far. Before, a cancelled PDF had no cross-reference table, a
+cancelled EPUB had no navigation document and a cancelled G4 TIFF ended in a
+link to a page that was never written.
+
 ### The `jpeg` feature is removed
 
 The feature enabled nothing that `std` does not already enable: JPEG
