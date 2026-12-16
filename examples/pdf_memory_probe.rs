@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use djvu_rs::djvu_document::DjVuDocument;
 use djvu_rs::djvu_render::{RenderOptions, render_pixmap};
-use djvu_rs::pdf::djvu_to_pdf;
+use djvu_rs::pdf::{PdfOptions, djvu_to_pdf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let pdf_start = Instant::now();
-    let pdf = djvu_to_pdf(&doc)?;
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default())?;
     let pdf_ms = pdf_start.elapsed().as_secs_f64() * 1000.0;
 
     println!("file={}", path.display());
@@ -92,12 +92,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn render_dims(width: u32, height: u32, page_dpi: u32, output_dpi: u32) -> (u32, u32) {
-    let target = if output_dpi == 0 {
-        page_dpi
-    } else {
-        output_dpi
-    };
+fn render_dims(width: u32, height: u32, page_dpi: u32, dpi: u32) -> (u32, u32) {
+    let target = if dpi == 0 { page_dpi } else { dpi };
     if target == page_dpi {
         return (width, height);
     }

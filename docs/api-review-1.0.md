@@ -101,8 +101,8 @@ should land. *Status* is filled in as pull requests merge.
 | # | Question | Decision |
 |---|----------|----------|
 | G1 | Is the serde/JSON form of `EditRequest`, the optimizer reports and the types they embed covered by SemVer? | **Decided (2026-11-25):** not covered by SemVer. Versioned by `EDIT_SCHEMA_VERSION` only; new fields carry `#[serde(default)]`; a request with an older `version` stays accepted. |
-| G2 | PDF entry points are named unlike EPUB/CBZ/TIFF (`djvu_to_pdf_to_writer`, no-options base function). | **Decided:** rename to `djvu_to_pdf(doc, &opts)`, `djvu_to_pdf_writer[_with_observer]`, `djvu_to_pdf_async_writer`. |
-| G3 | DPI options differ across writers (`output_dpi`, `dpi`, TIFF `scale: f32`; `adaptive_raster` vs `adaptive`). | **Decided:** one name and one unit in all four writers. |
+| G2 | PDF entry points are named unlike EPUB/CBZ/TIFF (`djvu_to_pdf_to_writer`, no-options base function). | **Decided:** rename to `djvu_to_pdf(doc, &opts)`, `djvu_to_pdf_writer[_with_observer]`, `djvu_to_pdf_async_writer`. **Done.** |
+| G3 | DPI options differ across writers (`output_dpi`, `dpi`, TIFF `scale: f32`; `adaptive_raster` vs `adaptive`). | **Decided:** one name and one unit in all four writers. **Done:** `dpi: u32` in every writer; `0` is the file's resolution; no writer upscales; `adaptive_raster` in `EpubOptions`. |
 | G4 | `pub trait OcrBackend` has no `Send + Sync` supertraits; adding them later breaks implementors. | **Decided:** `OcrBackend: Send + Sync`. |
 | G5 | `AsyncComponentResolver::resolve` returns a future with no `Send` bound. | **Decided:** `+ Send`. |
 | G6 | `annotation::Rect` (bottom-left origin) and `text::Rect` (top-left) share a name; coordinates are `u32`, DjVuLibre uses signed. | Rename `annotation::Rect`; `i32`. |

@@ -125,12 +125,8 @@ fn main() {
         "pdf-export" => {
             let doc = DjVuDocument::parse(&data).unwrap();
             let mut sink = std::io::sink();
-            djvu_rs::pdf::djvu_to_pdf_to_writer(
-                &doc,
-                &djvu_rs::pdf::PdfOptions::default(),
-                &mut sink,
-            )
-            .unwrap();
+            djvu_rs::pdf::djvu_to_pdf_writer(&doc, &djvu_rs::pdf::PdfOptions::default(), &mut sink)
+                .unwrap();
         }
         other => {
             eprintln!("unknown scenario: {other}");

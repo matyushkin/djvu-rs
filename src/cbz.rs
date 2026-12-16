@@ -89,7 +89,11 @@ impl std::error::Error for PngEncodeError {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CbzOptions {
-    /// Output resolution in DPI (pages are scaled from their native DPI).
+    /// Output resolution in DPI. Defaults to 150.
+    ///
+    /// The writer never upscales: a value above the page's own resolution
+    /// gives the page's own resolution, and `0` means the resolution stored
+    /// in the file.
     pub dpi: u32,
     /// Extra user rotation applied on top of the INFO-chunk rotation.
     pub rotation: UserRotation,
@@ -204,7 +208,7 @@ fn write_cbz<W: Write + Seek>(
     sink: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<W, CbzError> {
-    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Dpi(opts.dpi))?;
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::at_dpi(opts.dpi))?;
     let scratch = ScratchPool::default();
     job.run(
         observer,
@@ -497,16 +501,69 @@ mod tests {
         ));
     }
 
+    /// The width and height in a PNG's IHDR chunk.
+    fn png_size(png: &[u8]) -> (u32, u32) {
+        let field = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+        (field(16), field(20))
+    }
+
+    /// `dpi = 0` is the resolution stored in the file, not a 1x1 page, and a
+    /// `dpi` above the page's own never upscales it.
+    #[test]
+    fn cbz_dpi_zero_and_above_the_pages_own_keep_the_pages_own_size() {
+        let doc = load_doc("chicken.djvu");
+        let page = doc.page(0).unwrap();
+        let own = crate::djvu_render::display_dimensions(page);
+        let native_dpi = u32::from(page.dpi());
+        assert!(native_dpi >= 2);
+        let first_page_size = |dpi| {
+            let cbz = djvu_to_cbz(&doc, &CbzOptions::default().with_dpi(dpi)).unwrap();
+            png_size(&entries(&cbz)[0].1)
+        };
+
+        assert_eq!(first_page_size(0), own);
+        assert_eq!(first_page_size(native_dpi), own);
+        assert_eq!(first_page_size(native_dpi * 2), own);
+        // A lower value still scales down.
+        let (half_w, half_h) = first_page_size(native_dpi / 2);
+        assert!((i64::from(half_w) * 2 - i64::from(own.0)).abs() <= 2);
+        assert!((i64::from(half_h) * 2 - i64::from(own.1)).abs() <= 2);
+    }
+
     /// A rotated export builds the whole page as a pixmap, which holds at
-    /// most `Pixmap::MAX_PIXELS`. At 300 dpi this 6780x9148 page is 86 MP: the
-    /// export reports the render-output limit, before decoding anything,
-    /// instead of panicking. (The unrotated export streams rows and has no such
-    /// ceiling; `rows_above_pixmap_ceiling_still_stream` covers that path.)
+    /// most `Pixmap::MAX_PIXELS`. This 9000x9000 page is 81 MP at its own
+    /// resolution: the export reports the render-output limit, before
+    /// decoding anything, instead of panicking. No writer upscales, so only a
+    /// page this large on its own reaches the ceiling. (The unrotated export
+    /// streams rows and has no such ceiling;
+    /// `rows_above_pixmap_ceiling_still_stream` covers that path.)
     #[test]
     fn cbz_rotated_export_above_pixmap_ceiling_is_a_limit_error() {
-        let doc = load_doc("big-scanned-page.djvu");
+        use crate::iff::{self, Chunk, DjvuFile};
+
+        // INFO: width and height (big-endian), version 26.0, 300 dpi
+        // (little-endian), gamma 2.2, no rotation. No image chunks.
+        let mut info = Vec::new();
+        info.extend_from_slice(&9000u16.to_be_bytes());
+        info.extend_from_slice(&9000u16.to_be_bytes());
+        info.extend_from_slice(&[26, 0]);
+        info.extend_from_slice(&300u16.to_le_bytes());
+        info.extend_from_slice(&[22, 1]);
+        let bytes = iff::emit(&DjvuFile {
+            root: Chunk::Form {
+                secondary_id: *b"DJVU",
+                length: 0,
+                children: vec![Chunk::Leaf {
+                    id: *b"INFO",
+                    data: info,
+                }],
+            },
+        });
+        let doc = DjVuDocument::parse(&bytes).unwrap();
+        assert_eq!(doc.page(0).unwrap().dpi(), 300);
+
         let rotated = CbzOptions::default()
-            .with_dpi(300)
+            .with_dpi(0)
             .with_rotation(UserRotation::Rot180);
         match djvu_to_cbz(&doc, &rotated) {
             Err(CbzError::Render(RenderError::ResourceLimit(x))) => {
@@ -515,7 +572,7 @@ mod tests {
                     crate::resource_limits::ResourceLimitAxis::RenderOutputPixels
                 );
                 assert_eq!(x.limit, crate::pixmap::Pixmap::MAX_PIXELS as u64);
-                assert!(x.found > x.limit);
+                assert_eq!(x.found, 81_000_000);
             }
             other => panic!("expected a render-output limit error, got {other:?}"),
         }

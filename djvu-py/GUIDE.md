@@ -95,10 +95,15 @@ that do have a page stays as a heading without a link.
 | `to_pdf` / `write_pdf` | `dpi=150`, `jpeg_quality=80`, `adaptive=False`, `ccitt_g4=False`, `mrc=False`, `pages=None` |
 | `to_epub` / `write_epub` | `dpi=150`, `title`, `author`, `language='en'`, `modified=None`, `reflowable_text=False`, `jpeg_quality=None`, `adaptive=False`, `pages=None` |
 | `to_cbz` / `write_cbz` | `dpi=150`, `rotation=0`, `pages=None` |
-| `to_tiff` / `write_tiff` | `mode='color'`, `scale=1.0`, `bilevel_compression='deflate'`, `pages=None` |
+| `to_tiff` / `write_tiff` | `mode='color'`, `dpi=0`, `bilevel_compression='deflate'`, `pages=None` |
 
-`dpi=0` in `to_pdf` means the page's own resolution — the largest and slowest
-output. `jpeg_quality=None` gives lossless page images and larger files.
+`dpi` has one meaning in `to_pdf`, `to_epub`, `to_cbz` and `to_tiff`. `0` is
+the page's own resolution, the largest and slowest output. A value above the
+page's own resolution gives the page's own resolution too: the exports never
+upscale. `to_tiff` applies `dpi` to `mode='color'` only; `mode='bilevel'`
+always writes the mask at the page's own resolution.
+
+`jpeg_quality=None` gives lossless page images and larger files.
 `adaptive=True` encodes each page both ways and keeps the smaller one.
 
 ## Editing

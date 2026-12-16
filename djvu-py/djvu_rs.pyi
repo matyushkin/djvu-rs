@@ -371,7 +371,7 @@ class Document:
     def to_tiff(
         self,
         mode: Literal["color", "bilevel"] = "color",
-        scale: float = 1.0,
+        dpi: int = 0,
         bilevel_compression: Literal["deflate", "g4"] = "deflate",
         pages: Optional[Sequence[int]] = None,
     ) -> bytes: ...
@@ -379,7 +379,7 @@ class Document:
         self,
         path: str,
         mode: Literal["color", "bilevel"] = "color",
-        scale: float = 1.0,
+        dpi: int = 0,
         bilevel_compression: Literal["deflate", "g4"] = "deflate",
         pages: Optional[Sequence[int]] = None,
     ) -> None: ...

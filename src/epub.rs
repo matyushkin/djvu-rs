@@ -78,6 +78,10 @@ pub struct EpubOptions {
     /// Author embedded in the OPF metadata. Defaults to empty.
     pub author: String,
     /// DPI for page rendering. Defaults to 150.
+    ///
+    /// The writer never upscales: a value above the page's own resolution
+    /// gives the page's own resolution, and `0` means the resolution stored
+    /// in the file.
     pub dpi: u32,
     /// BCP-47 language tag for `<dc:language>`. Defaults to `"en"`.
     pub language: String,
@@ -101,7 +105,7 @@ pub struct EpubOptions {
     /// With `jpeg_quality: Some(_)`, encode each page image *both* ways and
     /// keep the smaller (the PDF_ADAPTIVE_RASTER pattern; only one page's
     /// pair is ever live at once). Without it, `Some(q)` means JPEG always.
-    pub adaptive: bool,
+    pub adaptive_raster: bool,
     /// 0-based page indices to export; `None` = all pages in order.
     ///
     /// The pages come out in the order given, and a page may appear more than
@@ -167,10 +171,10 @@ impl EpubOptions {
         self
     }
 
-    /// Sets [`adaptive`](Self::adaptive).
+    /// Sets [`adaptive_raster`](Self::adaptive_raster).
     #[must_use]
-    pub fn with_adaptive(mut self, adaptive: bool) -> Self {
-        self.adaptive = adaptive;
+    pub fn with_adaptive_raster(mut self, adaptive_raster: bool) -> Self {
+        self.adaptive_raster = adaptive_raster;
         self
     }
 
@@ -192,7 +196,7 @@ impl Default for EpubOptions {
             modified: None,
             reflowable_text: false,
             jpeg_quality: None,
-            adaptive: false,
+            adaptive_raster: false,
             pages: None,
         }
     }
@@ -263,7 +267,7 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
 ) -> Result<(), EpubError> {
     // Page files are named by place in the output; the pages of the output
     // are known before the first one is built.
-    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Dpi(opts.dpi))?;
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::at_dpi(opts.dpi))?;
 
     // Per-page content comes first, then the navigation and package
     // documents. Building a page's artifacts (render → PNG encode → text
@@ -484,7 +488,7 @@ fn build_page_artifacts(
 
     // Encode the page image (#580): PNG (Gray8 when the render is pure
     // grayscale — 3× less raw data into deflate, pixel-identical), optionally
-    // JPEG, or both with keep-smaller (`adaptive`, the PDF_ADAPTIVE_RASTER
+    // JPEG, or both with keep-smaller (`adaptive_raster`, the PDF_ADAPTIVE_RASTER
     // pattern — only one page's pair of encodings is ever live at once).
     let gray = rgba
         .as_chunks::<4>()
@@ -493,7 +497,7 @@ fn build_page_artifacts(
         .all(|px| px[0] == px[1] && px[1] == px[2]);
     let make_png = || encode_rgba_to_png(rgba, w, h, gray);
     let make_jpeg = |q: u8| encode_rgba_to_jpeg(rgba, w, h, q, gray);
-    let (img_bytes, is_jpeg) = match (opts.jpeg_quality, opts.adaptive) {
+    let (img_bytes, is_jpeg) = match (opts.jpeg_quality, opts.adaptive_raster) {
         (None, _) => (make_png(), false),
         (Some(q), false) => {
             let j = make_jpeg(q);
@@ -1456,6 +1460,37 @@ mod tests {
     fn select(doc: &DjVuDocument, pages: &[usize]) -> Vec<(String, Vec<u8>)> {
         let opts = fixed_options().with_pages(Some(pages.to_vec()));
         entries(&djvu_to_epub(doc, &opts).unwrap())
+    }
+
+    /// `dpi = 0` is the resolution stored in the file, not a 1x1 page, and a
+    /// `dpi` above the page's own never upscales it.
+    #[test]
+    fn epub_dpi_zero_and_above_the_pages_own_keep_the_pages_own_size() {
+        let doc = load_doc("chicken.djvu");
+        let page = doc.page(0).unwrap();
+        let own = crate::djvu_render::display_dimensions(page);
+        let native_dpi = u32::from(page.dpi());
+        assert!(native_dpi >= 2);
+        let first_image_size = |dpi| {
+            let epub = djvu_to_epub(&doc, &fixed_options().with_dpi(dpi)).unwrap();
+            let got = entries(&epub);
+            let name = &names_under(&got, "OEBPS/images/")[0];
+            let png = &got.iter().find(|(n, _)| n == name).unwrap().1;
+            let info = png::Decoder::new(std::io::Cursor::new(png))
+                .read_info()
+                .unwrap()
+                .info()
+                .clone();
+            (info.width, info.height)
+        };
+
+        assert_eq!(first_image_size(0), own);
+        assert_eq!(first_image_size(native_dpi), own);
+        assert_eq!(first_image_size(native_dpi * 2), own);
+        // A lower value still scales down.
+        let (half_w, half_h) = first_image_size(native_dpi / 2);
+        assert!((i64::from(half_w) * 2 - i64::from(own.0)).abs() <= 2);
+        assert!((i64::from(half_h) * 2 - i64::from(own.1)).abs() <= 2);
     }
 
     /// A selection gives those pages, in that order, a page twice if asked;

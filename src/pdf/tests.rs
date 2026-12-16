@@ -314,7 +314,7 @@ fn pdf_writer_observer_reports_each_page_in_order() {
     let total = doc.page_count();
     let mut observer = RecordingObserver::default();
 
-    djvu_to_pdf_to_writer_with_observer(
+    djvu_to_pdf_writer_with_observer(
         &doc,
         &PdfOptions::default(),
         std::io::Cursor::new(Vec::new()),
@@ -337,7 +337,7 @@ fn pdf_writer_cancellation_stops_after_completed_page() {
         ..RecordingObserver::default()
     };
 
-    let error = djvu_to_pdf_to_writer_with_observer(
+    let error = djvu_to_pdf_writer_with_observer(
         &doc,
         &PdfOptions::default(),
         std::io::Cursor::new(Vec::new()),
@@ -355,11 +355,11 @@ fn pdf_default_writer_delegates_to_noop_observer() {
     let opts = PdfOptions::default();
 
     let mut default_cursor = std::io::Cursor::new(Vec::new());
-    djvu_to_pdf_to_writer(&doc, &opts, &mut default_cursor).unwrap();
+    djvu_to_pdf_writer(&doc, &opts, &mut default_cursor).unwrap();
 
     let mut observed_cursor = std::io::Cursor::new(Vec::new());
     let mut observer = NoOpObserver;
-    djvu_to_pdf_to_writer_with_observer(&doc, &opts, &mut observed_cursor, &mut observer).unwrap();
+    djvu_to_pdf_writer_with_observer(&doc, &opts, &mut observed_cursor, &mut observer).unwrap();
 
     assert_eq!(observed_cursor.into_inner(), default_cursor.into_inner());
 }
@@ -367,7 +367,7 @@ fn pdf_default_writer_delegates_to_noop_observer() {
 #[test]
 fn pdf_writer_failing_sink_returns_io_error() {
     let doc = load_fixture_doc("chicken.djvu");
-    let error = djvu_to_pdf_to_writer(
+    let error = djvu_to_pdf_writer(
         &doc,
         &PdfOptions::default(),
         crate::export_test_support::FailingWriter::after(2),
@@ -398,7 +398,7 @@ fn large_synthetic_export_streams_through_counting_sink() {
     let mut observer = RecordingObserver::default();
     let mut sink = crate::export_test_support::CountingWriter::default();
 
-    djvu_to_pdf_to_writer_with_observer(&doc, &PdfOptions::default(), &mut sink, &mut observer)
+    djvu_to_pdf_writer_with_observer(&doc, &PdfOptions::default(), &mut sink, &mut observer)
         .expect("stream synthetic export into counting sink");
 
     assert!(
@@ -450,11 +450,11 @@ fn make_dct_stream_has_dctdecode_filter() {
 #[test]
 fn dct_pdf_is_smaller_than_deflate_pdf() {
     let doc = load_doc("chicken.djvu");
-    let dct_pdf = djvu_to_pdf_with_options(
+    let dct_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: Some(75),
-            output_dpi: 150,
+            dpi: 150,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -462,11 +462,11 @@ fn dct_pdf_is_smaller_than_deflate_pdf() {
         },
     )
     .expect("DCT conversion must succeed");
-    let flat_pdf = djvu_to_pdf_with_options(
+    let flat_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: None,
-            output_dpi: 150,
+            dpi: 150,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -486,11 +486,11 @@ fn dct_pdf_is_smaller_than_deflate_pdf() {
 #[test]
 fn pdf_with_dct_contains_dctdecode_marker() {
     let doc = load_doc("chicken.djvu");
-    let pdf = djvu_to_pdf_with_options(
+    let pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: Some(80),
-            output_dpi: 150,
+            dpi: 150,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -506,11 +506,11 @@ fn pdf_with_dct_contains_dctdecode_marker() {
 #[test]
 fn pdf_without_dct_has_no_dctdecode() {
     let doc = load_doc("chicken.djvu");
-    let pdf = djvu_to_pdf_with_options(
+    let pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: None,
-            output_dpi: 150,
+            dpi: 150,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -526,12 +526,12 @@ fn pdf_without_dct_has_no_dctdecode() {
 #[test]
 fn default_djvu_to_pdf_is_dct() {
     let doc = load_doc("chicken.djvu");
-    let default_pdf = djvu_to_pdf(&doc).unwrap();
-    let flat_pdf = djvu_to_pdf_with_options(
+    let default_pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let flat_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: None,
-            output_dpi: 150,
+            dpi: 150,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -558,8 +558,8 @@ fn adaptive_raster_defaults_to_off() {
 #[test]
 fn adaptive_raster_off_is_byte_identical_to_default() {
     let doc = load_doc("chicken.djvu");
-    let plain = djvu_to_pdf(&doc).unwrap();
-    let explicit_off = djvu_to_pdf_with_options(
+    let plain = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let explicit_off = djvu_to_pdf(
         &doc,
         &PdfOptions {
             adaptive_raster: false,
@@ -581,8 +581,8 @@ fn adaptive_raster_shrinks_flat_colour_scan() {
     .expect("watchmaker.djvu must exist");
     let doc = crate::djvu_document::DjVuDocument::parse(&data).expect("parse");
 
-    let default_pdf = djvu_to_pdf(&doc).unwrap();
-    let adaptive_pdf = djvu_to_pdf_with_options(
+    let default_pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let adaptive_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             adaptive_raster: true,
@@ -610,8 +610,8 @@ fn adaptive_raster_shrinks_flat_colour_scan() {
 #[test]
 fn adaptive_raster_never_larger_than_default() {
     let doc = load_doc("chicken.djvu");
-    let default_pdf = djvu_to_pdf(&doc).unwrap();
-    let adaptive_pdf = djvu_to_pdf_with_options(
+    let default_pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let adaptive_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             adaptive_raster: true,
@@ -635,8 +635,8 @@ fn ccitt_g4_defaults_to_off() {
 #[test]
 fn ccitt_g4_off_is_byte_identical_to_default() {
     let doc = load_doc("boy_jb2.djvu"); // Sjbz-only (bilevel fast path)
-    let plain = djvu_to_pdf(&doc).unwrap();
-    let explicit_off = djvu_to_pdf_with_options(
+    let plain = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let explicit_off = djvu_to_pdf(
         &doc,
         &PdfOptions {
             ccitt_g4: false,
@@ -653,8 +653,8 @@ fn ccitt_g4_off_is_byte_identical_to_default() {
 #[test]
 fn ccitt_g4_on_uses_ccittfaxdecode_and_never_larger() {
     let doc = load_doc("boy_jb2.djvu");
-    let default_pdf = djvu_to_pdf(&doc).unwrap();
-    let g4_pdf = djvu_to_pdf_with_options(
+    let default_pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let g4_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             ccitt_g4: true,
@@ -683,8 +683,8 @@ fn ccitt_g4_shrinks_bilevel_corpus_doc() {
     .expect("watchmaker.djvu must exist");
     let doc = crate::djvu_document::DjVuDocument::parse(&data).expect("parse");
 
-    let default_pdf = djvu_to_pdf(&doc).unwrap();
-    let g4_pdf = djvu_to_pdf_with_options(
+    let default_pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let g4_pdf = djvu_to_pdf(
         &doc,
         &PdfOptions {
             ccitt_g4: true,
@@ -718,7 +718,7 @@ fn collect_mask_stream_g4_returns_none_for_no_sjbz() {
 fn pdf_rgb_streaming_matches_pixmap_rgb() {
     let doc = load_doc("boy.djvu");
     let page = doc.page(0).unwrap();
-    let size = PageSize::DpiNoUpscale(PdfOptions::default().output_dpi).resolve(page);
+    let size = PageSize::at_dpi(PdfOptions::default().dpi).resolve(page);
     let (rw, rh) = size.native;
     let opts = size.native_options(page);
 
@@ -751,7 +751,7 @@ fn pdf_rgb_fallback_handles_non_streamable_options() {
 #[test]
 fn pdf_with_text_layer_contains_bt_et_markers() {
     let doc = load_doc("colorbook.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     // PDF content streams are deflated, but "BT" / "ET" may appear in stream
     // dict or in the raw uncompressed bytes we can observe at the dict level.
     // More reliably: we check that at least one page's content stream was
@@ -804,7 +804,7 @@ fn build_text_content_with_text_layer_returns_non_empty() {
 #[test]
 fn pdf_with_bookmarks_contains_outlines() {
     let doc = load_doc("links.djvu"); // has NAVM
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     let has_outlines = pdf.windows(8).any(|w| w == b"Outlines");
     assert!(
         has_outlines,
@@ -816,7 +816,7 @@ fn pdf_with_bookmarks_contains_outlines() {
 #[test]
 fn pdf_without_bookmarks_has_no_outlines() {
     let doc = load_doc("chicken.djvu"); // no NAVM
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     let has_outlines = pdf.windows(8).any(|w| w == b"Outlines");
     assert!(
         !has_outlines,
@@ -920,7 +920,7 @@ fn link_annot_body_format() {
 #[test]
 fn bilevel_only_page_has_image_mask() {
     let doc = load_doc("boy_jb2.djvu"); // Sjbz-only
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     let has_mask = pdf.windows(9).any(|w| w == b"ImageMask");
     assert!(has_mask, "bilevel-only page must embed /ImageMask XObject");
 }
@@ -933,7 +933,7 @@ fn bilevel_only_page_has_image_mask() {
 #[test]
 fn mixed_page_has_both_image_and_mask_xobject() {
     let doc = load_doc("irish.djvu"); // Sjbz+BG44+FGbz
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     let has_im0 = pdf.windows(4).any(|w| w == b"Im0 ");
     let has_mask0 = pdf.windows(5).any(|w| w == b"Mask0");
     assert!(has_im0, "mixed page must reference /Im0 background");
@@ -949,7 +949,7 @@ fn mixed_page_has_both_image_and_mask_xobject() {
 #[test]
 fn fg44_page_skips_mask_stencil() {
     let doc = load_doc("colorbook.djvu"); // Sjbz+BG44+FG44, no FGbz
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     let has_im0 = pdf.windows(4).any(|w| w == b"Im0 ");
     let has_mask0 = pdf.windows(5).any(|w| w == b"Mask0");
     assert!(has_im0, "FG44 page must reference /Im0 background");
@@ -959,17 +959,17 @@ fn fg44_page_skips_mask_stencil() {
     );
 }
 
-// ── render_dims / output_dpi ──────────────────────────────────────────────
+// ── render_dims / dpi ──────────────────────────────────────────────
 
-/// When output_dpi is lower than native DPI the PDF is smaller.
+/// When dpi is lower than native DPI the PDF is smaller.
 #[test]
-fn lower_output_dpi_produces_smaller_pdf() {
+fn lower_dpi_produces_smaller_pdf() {
     let doc = load_doc("chicken.djvu");
-    let native = djvu_to_pdf_with_options(
+    let native = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: None,
-            output_dpi: 0,
+            dpi: 0,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -977,11 +977,11 @@ fn lower_output_dpi_produces_smaller_pdf() {
         },
     )
     .unwrap();
-    let downscaled = djvu_to_pdf_with_options(
+    let downscaled = djvu_to_pdf(
         &doc,
         &PdfOptions {
             jpeg_quality: None,
-            output_dpi: 50,
+            dpi: 50,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -1002,7 +1002,7 @@ fn lower_output_dpi_produces_smaller_pdf() {
 #[test]
 fn pdf_archival_preset_produces_output() {
     let doc = load_doc("chicken.djvu");
-    let pdf = djvu_to_pdf_with_options(&doc, &PdfOptions::archival()).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::archival()).unwrap();
     assert!(!pdf.is_empty());
     assert!(
         pdf.starts_with(b"%PDF-"),
@@ -1014,7 +1014,7 @@ fn pdf_archival_preset_produces_output() {
 fn pdf_archival_preset_fields() {
     let opts = PdfOptions::archival();
     assert_eq!(opts.jpeg_quality, Some(90));
-    assert_eq!(opts.output_dpi, 0);
+    assert_eq!(opts.dpi, 0);
 }
 
 // ── pdf_escape_string ─────────────────────────────────────────────────────
@@ -1291,7 +1291,8 @@ fn djvu_to_pdf_with_hyperlinks_produces_annots() {
         },
     });
     let doc = DjVuDocument::parse(&bytes).expect("synthetic doc must parse");
-    let pdf = djvu_to_pdf(&doc).expect("synthetic hyperlink page must convert to PDF");
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default())
+        .expect("synthetic hyperlink page must convert to PDF");
     let s = String::from_utf8_lossy(&pdf);
     assert!(
         s.contains("/Annots"),
@@ -1328,7 +1329,8 @@ fn djvu_to_pdf_with_corrupted_antz_skips_annotations() {
         },
     });
     let doc = DjVuDocument::parse(&bytes).expect("synthetic doc must parse");
-    let pdf = djvu_to_pdf(&doc).expect("corrupted ANTz must not abort PDF export");
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default())
+        .expect("corrupted ANTz must not abort PDF export");
     let s = String::from_utf8_lossy(&pdf);
     assert!(
         !s.contains("/Annots"),
@@ -1360,7 +1362,8 @@ fn djvu_to_pdf_zero_dim_page_emits_blank_page_object() {
         },
     });
     let doc = DjVuDocument::parse(&bytes).expect("zero-dim doc must parse");
-    let pdf = djvu_to_pdf(&doc).expect("zero-dim page must not crash PDF export");
+    let pdf =
+        djvu_to_pdf(&doc, &PdfOptions::default()).expect("zero-dim page must not crash PDF export");
     let s = String::from_utf8_lossy(&pdf);
     assert!(
         s.contains("/Type /Page"),
@@ -1373,7 +1376,8 @@ fn djvu_to_pdf_zero_dim_page_emits_blank_page_object() {
 #[test]
 fn outline_resolves_links_through_page_titles() {
     let doc = crate::export_common::titled_book();
-    let pdf = String::from_utf8_lossy(&djvu_to_pdf(&doc).unwrap()).into_owned();
+    let pdf =
+        String::from_utf8_lossy(&djvu_to_pdf(&doc, &PdfOptions::default()).unwrap()).into_owned();
     let kids = pdf.split("/Kids [").nth(1).unwrap();
     let kids: Vec<&str> = kids[..kids.find(']').unwrap()]
         .split(" 0 R")
@@ -1489,7 +1493,7 @@ fn read_pdf(pdf: &[u8]) -> PdfFacts {
 fn export_selection(doc: &DjVuDocument, pages: &[usize]) -> Vec<u8> {
     let mut out = Vec::new();
     let opts = PdfOptions::default().with_pages(Some(pages.to_vec()));
-    djvu_to_pdf_to_writer(doc, &opts, &mut out).expect("export the selection");
+    djvu_to_pdf_writer(doc, &opts, &mut out).expect("export the selection");
     out
 }
 
@@ -1509,7 +1513,7 @@ fn a_selection_of_every_page_is_the_same_file_as_no_selection() {
     let doc = load_fixture_doc("chicken.djvu");
     let all: Vec<usize> = (0..doc.page_count()).collect();
     let mut plain = Vec::new();
-    djvu_to_pdf_to_writer(&doc, &PdfOptions::default(), &mut plain).unwrap();
+    djvu_to_pdf_writer(&doc, &PdfOptions::default(), &mut plain).unwrap();
     assert_eq!(export_selection(&doc, &all), plain);
 }
 
@@ -1520,7 +1524,7 @@ fn a_bad_page_selection_writes_no_byte() {
     for (pages, want_out_of_range) in [(vec![0, count], true), (vec![], false)] {
         let mut sink = crate::export_test_support::CountingWriter::default();
         let opts = PdfOptions::default().with_pages(Some(pages));
-        let error = djvu_to_pdf_to_writer(&doc, &opts, &mut sink).expect_err("must be refused");
+        let error = djvu_to_pdf_writer(&doc, &opts, &mut sink).expect_err("must be refused");
         match error {
             PdfError::Doc(DocError::PageOutOfRange { index, count: c }) => {
                 assert!(want_out_of_range);
@@ -1542,7 +1546,7 @@ fn a_run_cancelled_before_the_first_page_writes_no_byte() {
         ..RecordingObserver::default()
     };
     let error =
-        djvu_to_pdf_to_writer_with_observer(&doc, &PdfOptions::default(), &mut sink, &mut observer)
+        djvu_to_pdf_writer_with_observer(&doc, &PdfOptions::default(), &mut sink, &mut observer)
             .expect_err("must cancel");
     assert!(matches!(error, PdfError::Cancelled));
     assert_eq!(sink.bytes_written(), 0);
@@ -1558,7 +1562,7 @@ fn a_cancelled_run_leaves_a_complete_file_of_the_pages_written() {
             ..RecordingObserver::default()
         };
         let opts = PdfOptions::default().with_pages(Some(vec![3, 1, 4]));
-        let error = djvu_to_pdf_to_writer_with_observer(&doc, &opts, &mut out, &mut observer)
+        let error = djvu_to_pdf_writer_with_observer(&doc, &opts, &mut out, &mut observer)
             .expect_err("must cancel");
         assert!(matches!(error, PdfError::Cancelled));
 
@@ -1618,7 +1622,7 @@ fn a_cancelled_run_keeps_the_outline_of_the_pages_written() {
     };
     // Page 3 (`Chapter`) is written, page 1 (`Intro`) is not.
     let opts = PdfOptions::default().with_pages(Some(vec![2, 0]));
-    djvu_to_pdf_to_writer_with_observer(&doc, &opts, &mut out, &mut observer)
+    djvu_to_pdf_writer_with_observer(&doc, &opts, &mut out, &mut observer)
         .expect_err("must cancel");
 
     let facts = read_pdf(&out);
@@ -1633,6 +1637,6 @@ fn a_cancelled_run_keeps_the_outline_of_the_pages_written() {
 fn a_document_without_pages_gives_a_pdf_without_pages() {
     let doc = crate::export_test_support::document_without_pages().expect("empty bundle");
     let mut out = Vec::new();
-    djvu_to_pdf_to_writer(&doc, &PdfOptions::default(), &mut out).unwrap();
+    djvu_to_pdf_writer(&doc, &PdfOptions::default(), &mut out).unwrap();
     assert!(read_pdf(&out).page_ids.is_empty());
 }

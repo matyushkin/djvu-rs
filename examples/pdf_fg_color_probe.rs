@@ -19,7 +19,7 @@ use std::process::Command;
 use djvu_rs::Pixmap;
 use djvu_rs::djvu_document::DjVuDocument;
 use djvu_rs::djvu_render::{RenderOptions, render_pixmap};
-use djvu_rs::pdf::{PdfOptions, djvu_to_pdf_with_options};
+use djvu_rs::pdf::{PdfOptions, djvu_to_pdf};
 use djvu_rs::quality::compare_color;
 
 const DPI: u32 = 300;
@@ -68,10 +68,8 @@ fn probe(path: &str, tmp_dir: &std::path::Path) {
     let doc = DjVuDocument::parse(&data).expect("parse");
 
     // Lossless background: the stencil is the only variable.
-    let opts = PdfOptions::default()
-        .with_jpeg_quality(None)
-        .with_output_dpi(DPI);
-    let pdf = djvu_to_pdf_with_options(&doc, &opts).expect("pdf export");
+    let opts = PdfOptions::default().with_jpeg_quality(None).with_dpi(DPI);
+    let pdf = djvu_to_pdf(&doc, &opts).expect("pdf export");
     let stem = std::path::Path::new(path)
         .file_stem()
         .unwrap()

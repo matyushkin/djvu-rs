@@ -716,7 +716,7 @@ impl Document {
 
     /// The parsed document this handle owns.
     ///
-    /// The export entry points — [`crate::pdf::djvu_to_pdf_with_options`],
+    /// The export entry points — [`crate::pdf::djvu_to_pdf`],
     /// [`crate::epub::djvu_to_epub`], [`crate::cbz::djvu_to_cbz`],
     /// [`crate::tiff_export::djvu_to_tiff`] and their writer forms — all take a
     /// [`DjVuDocument`]. This hands them the one this `Document` already

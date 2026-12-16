@@ -546,7 +546,7 @@ fn pdf_options(
 ) -> PdfOptions {
     PdfOptions::default()
         .with_jpeg_quality(jpeg_quality)
-        .with_output_dpi(dpi)
+        .with_dpi(dpi)
         .with_adaptive_raster(adaptive)
         .with_ccitt_g4(ccitt_g4)
         .with_mrc(mrc)
@@ -573,7 +573,7 @@ fn epub_options(
         .with_modified(modified)
         .with_reflowable_text(reflowable_text)
         .with_jpeg_quality(jpeg_quality)
-        .with_adaptive(adaptive)
+        .with_adaptive_raster(adaptive)
         .with_pages(pages)
 }
 
@@ -592,7 +592,7 @@ fn user_rotation(degrees: i32) -> PyResult<UserRotation> {
 
 fn tiff_options(
     mode: &str,
-    scale: f32,
+    dpi: u32,
     bilevel_compression: &str,
     pages: Option<Vec<usize>>,
 ) -> PyResult<TiffOptions> {
@@ -616,7 +616,7 @@ fn tiff_options(
     };
     Ok(TiffOptions::default()
         .with_mode(mode)
-        .with_scale(scale)
+        .with_dpi(dpi)
         .with_bilevel_compression(bilevel_compression)
         .with_pages(pages))
 }
@@ -698,7 +698,8 @@ impl Document {
     ///
     /// Args:
     ///     dpi: Output resolution. 0 means the page's own DPI (largest,
-    ///         slowest). 150 is screen quality, 300 is print quality.
+    ///         slowest). 150 is screen quality, 300 is print quality. A
+    ///         value above the page's own DPI gives the page's own DPI.
     ///     jpeg_quality: 1-100 for JPEG page images, or None for lossless
     ///         Deflate (larger files).
     ///     adaptive: Encode each page both ways and keep the smaller one.
@@ -726,7 +727,7 @@ impl Document {
     ) -> PyResult<Bound<'py, PyBytes>> {
         let opts = pdf_options(dpi, jpeg_quality, adaptive, ccitt_g4, mrc, pages);
         let buf = py.detach(|| {
-            djvu_rs::pdf::djvu_to_pdf_with_options(self.inner.inner(), &opts)
+            djvu_rs::pdf::djvu_to_pdf(self.inner.inner(), &opts)
                 .map_err(|e| ExportError::new_err(format!("PDF export failed: {e}")))
         })?;
         Ok(PyBytes::new(py, &buf))
@@ -753,7 +754,7 @@ impl Document {
         let sink = create(path)?;
         py.detach(|| {
             let mut sink = sink;
-            djvu_rs::pdf::djvu_to_pdf_to_writer(self.inner.inner(), &opts, &mut sink)
+            djvu_rs::pdf::djvu_to_pdf_writer(self.inner.inner(), &opts, &mut sink)
                 .map_err(|e| ExportError::new_err(format!("PDF export failed: {e}")))?;
             finish(sink, path)
         })
@@ -762,7 +763,8 @@ impl Document {
     /// Convert the document to EPUB 3 and return the bytes.
     ///
     /// Args:
-    ///     dpi: Resolution of the page images.
+    ///     dpi: Resolution of the page images. 0 means the page's own DPI.
+    ///         A value above the page's own DPI gives the page's own DPI.
     ///     title, author, language: OPF metadata. `language` is a BCP-47 tag.
     ///     modified: ISO 8601 timestamp for `dcterms:modified`. None uses the
     ///         current UTC time.
@@ -854,7 +856,8 @@ impl Document {
     /// Each page becomes one PNG entry, named `page_0001.png` and upward.
     ///
     /// Args:
-    ///     dpi: Resolution of the page images.
+    ///     dpi: Resolution of the page images. 0 means the page's own DPI.
+    ///         A value above the page's own DPI gives the page's own DPI.
     ///     rotation: Extra rotation in degrees: 0, 90, 180 or 270. It applies
     ///         on top of the rotation the page itself declares.
     ///     pages: 0-based page numbers to export, in the order given. None
@@ -908,22 +911,25 @@ impl Document {
     /// Args:
     ///     mode: "color" for full-colour pages, "bilevel" for the black and
     ///         white mask alone.
-    ///     scale: Size factor against the page's own resolution.
+    ///     dpi: Resolution of the page images in "color" mode. 0 means the
+    ///         resolution stored in the file. A value above the page's own
+    ///         resolution gives the page's own resolution. "bilevel" mode
+    ///         ignores it and writes the mask at the file's resolution.
     ///     bilevel_compression: "deflate" or "g4". "g4" is the archival
     ///         choice for scans and is usually much smaller. It applies only
     ///         in "bilevel" mode.
     ///     pages: 0-based page numbers to export, in the order given. None
     ///         exports every page. A page may repeat.
-    #[pyo3(signature = (mode="color", scale=1.0, bilevel_compression="deflate", pages=None))]
+    #[pyo3(signature = (mode="color", dpi=0, bilevel_compression="deflate", pages=None))]
     fn to_tiff<'py>(
         &self,
         py: Python<'py>,
         mode: &str,
-        scale: f32,
+        dpi: u32,
         bilevel_compression: &str,
         pages: Option<Vec<usize>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let opts = tiff_options(mode, scale, bilevel_compression, pages)?;
+        let opts = tiff_options(mode, dpi, bilevel_compression, pages)?;
         let buf = py.detach(|| {
             djvu_rs::tiff_export::djvu_to_tiff(self.inner.inner(), &opts)
                 .map_err(|e| ExportError::new_err(format!("TIFF export failed: {e}")))
@@ -935,17 +941,17 @@ impl Document {
     /// `path`.
     ///
     /// Takes the same arguments as `to_tiff`.
-    #[pyo3(signature = (path, mode="color", scale=1.0, bilevel_compression="deflate", pages=None))]
+    #[pyo3(signature = (path, mode="color", dpi=0, bilevel_compression="deflate", pages=None))]
     fn write_tiff(
         &self,
         py: Python<'_>,
         path: &str,
         mode: &str,
-        scale: f32,
+        dpi: u32,
         bilevel_compression: &str,
         pages: Option<Vec<usize>>,
     ) -> PyResult<()> {
-        let opts = tiff_options(mode, scale, bilevel_compression, pages)?;
+        let opts = tiff_options(mode, dpi, bilevel_compression, pages)?;
         let sink = create(path)?;
         py.detach(|| {
             let mut sink = sink;
