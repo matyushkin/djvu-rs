@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797415856295,
+  "lastUpdate": 1797417285766,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28888,6 +28888,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 43291000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "767b1b8dc7173dd91ae1afddf248e6cd45579465",
+          "message": "feat(export)!: choose the pages of a PDF, EPUB or TIFF export (#1056)\n\n* feat(export): choose the pages of a PDF, EPUB or TIFF export\n\nPdfOptions, EpubOptions and TiffOptions gain `pages` and `with_pages`, as\nCbzOptions already had. The list holds 0-based page numbers, written in the\norder given; a page may repeat, and None keeps every page in order.\n\nThe export job checks the list once, before any byte is written. A page\npast the end gives DocError::PageOutOfRange. An empty list gives the new\nDocError::EmptyPageSelection. A document without pages no longer panics.\n\nWriters now start lazily: nothing reaches the sink before the first page is\nready. A run cancelled before that point leaves the sink empty. A run\ncancelled later leaves a valid file of the pages written: PDF closes its\npage tree, outline and xref; EPUB and CBZ close the ZIP, and the EPUB\nnavigation and package list only the pages written; TIFF stays valid after\neach page, and the G4 layout zeroes the next-IFD pointer of its last page.\n\nPDF outline and EPUB navigation share one rule: a bookmark whose page is\nnot in the output is dropped, unless it has nested bookmarks that do have a\npage, and then it stays as a heading without a link. A page that appears\ntwice gets the first occurrence.\n\nThe Python binding takes `pages=None` in to_pdf, write_pdf, to_epub,\nwrite_epub, to_tiff and write_tiff.\n\n* docs(migration): describe the export results that changed\n\n* fix(export): build with the epub feature alone",
+          "timestamp": "2026-12-16T12:12:23+02:00",
+          "tree_id": "22b5e7de8960e75f104c7edd3fde01e8d0075d59",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/767b1b8dc7173dd91ae1afddf248e6cd45579465"
+        },
+        "date": 1797417283441,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 111000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6156000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40780000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 39337000,
             "range": "± 0",
             "unit": "ns/iter"
           }
