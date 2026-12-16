@@ -83,7 +83,7 @@ proptest! {
     #[test]
     fn bzz_roundtrip(data in prop::collection::vec(any::<u8>(), 0..4096)) {
         let encoded = bzz_encode::bzz_encode(&data);
-        let decoded = bzz::decode(&encoded).expect("BZZ decode failed");
+        let decoded = bzz::bzz_decode(&encoded).expect("BZZ decode failed");
         prop_assert_eq!(data, decoded);
     }
 

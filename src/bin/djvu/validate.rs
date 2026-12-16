@@ -19,7 +19,6 @@ pub(super) fn cmd_validate(
         None => None,
     };
     let options = ValidateOptions::default()
-        .with_strict(strict)
         .with_decode_pages(decode_pages)
         .with_limits(limits);
     let report = djvu_rs::validate::validate(&data, &options);

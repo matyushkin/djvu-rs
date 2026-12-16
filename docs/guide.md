@@ -333,7 +333,6 @@ fn main() {
 | `slices_per_chunk` | 10 | Slices packed into each BG44/FG44 chunk |
 | `total_slices` | 100 | Total refinement slices to encode |
 | `chroma_delay` | 0 | Y slices before Cb/Cr encoding begins |
-| `chroma_half` | false | Legacy no-op; IW44 v1.2 always emits full-resolution chroma |
 
 ### Bookmark encoder
 

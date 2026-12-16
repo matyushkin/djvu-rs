@@ -477,8 +477,10 @@ API behind an `ffi` feature, hides the `wasm` module, removes the empty
 `jpeg` feature, renames the `image` feature to `image-0_25` and takes
 internal helpers out of the stable API. It also gives every error that held
 a formatted message a typed source, replaces `djvu_rs::Error` with a
-djvu-rs-owned enum, and removes error variants that nothing returned. The
-sections at the end of this release say what to change.
+djvu-rs-owned enum, and removes error variants that nothing returned. Last,
+it removes names that only repeat another name, a conversion that exposed
+the `tiff` crate, and two options that did nothing. The sections at the end
+of this release say what to change.
 
 ### The `render_*` variants are removed
 
@@ -1584,6 +1586,98 @@ policy.alpha.apply(&mut rgba);
 
 // After: let the decoder apply the policy
 let pixmap = djvu_rs::png_io::decode_png_to_pixmap_with_policy(path, policy)?;
+```
+
+### `From<tiff::TiffError> for TiffError` is removed
+
+The `tiff` feature implemented `From<tiff::TiffError>` for
+`tiff_export::TiffError`. That put the `tiff` crate in the public API, so a
+major release of `tiff` would have forced a major release of djvu-rs. The
+conversion is now a private function. `TiffError::Encode` still carries a
+`TiffEncodeError` whose `source()` returns the `tiff` error.
+
+Code that used `?` or `.into()` on a `tiff::TiffError` to get a djvu-rs
+`TiffError` must convert it itself. Match on the encoder error and choose
+the variant you want.
+
+```rust,ignore
+// Before
+let error: djvu_rs::tiff_export::TiffError = tiff_error.into();
+```
+
+### `Page::render_with_limits` is removed
+
+`Page::render_with_limits` repeated `Page::render_request`. Put the limit
+override in a `RenderRequest`. `Page::render_with` still renders with the
+limits of the document.
+
+Before:
+
+```rust,ignore
+let pixmap = page.render_with_limits(&opts, Some(limits))?;
+```
+
+After:
+
+```rust
+use djvu_rs::djvu_render::RenderRequest;
+use djvu_rs::resource_limits::ResourceLimits;
+use djvu_rs::djvu_render::RenderOptions;
+use djvu_rs::{Error, Page, Pixmap};
+
+fn render(page: &Page, opts: RenderOptions, limits: ResourceLimits) -> Result<Pixmap, Error> {
+    page.render_request(&RenderRequest::new(opts).limits(Some(limits)))
+}
+```
+
+### `bzz::decode` is removed
+
+`djvu_rs::bzz::decode` and `djvu_bzz::decode` were second names of
+`bzz_decode`. Call `bzz_decode`.
+
+```rust
+use djvu_rs::bzz::bzz_decode;
+
+fn unpack(data: &[u8]) -> Result<Vec<u8>, djvu_rs::error::BzzError> {
+    bzz_decode(data)
+}
+```
+
+### `validate` no longer re-exports the resource limit types
+
+`validate::{DEFAULT_MAX_RENDER_PIXELS, ParseOptions, ResourceLimitAxis,
+ResourceLimitExceeded, ResourceLimits}` were a third path to types that
+`resource_limits` and the crate root already export. Use one of those.
+
+```rust
+// Before: `use djvu_rs::validate::ResourceLimits;`
+use djvu_rs::ResourceLimits;
+// or: `use djvu_rs::resource_limits::ResourceLimits;`
+
+fn limits() -> ResourceLimits {
+    ResourceLimits::default()
+}
+```
+
+### Two options that did nothing are removed
+
+- `Iw44EncodeOptions::chroma_half` had no effect: the encoder
+  always writes full-resolution chroma, as DjVuLibre reads it. Delete the
+  assignment to the field. The decoder method `Iw44Image::chroma_half`
+  stays, because it reports what a stream holds.
+- `ValidateOptions::strict` and `ValidateOptions::with_strict` had no
+  effect: the library always records a warning as a warning. Delete the
+  call. A tool that fails on warnings, like `djvu validate --strict`, checks
+  `report.summary().warnings` itself.
+
+```rust
+use djvu_rs::validate::{ValidateOptions, validate};
+
+fn is_clean(data: &[u8]) -> bool {
+    // Before: `ValidateOptions::default().with_strict(true)`
+    let report = validate(data, &ValidateOptions::default());
+    report.is_valid() && report.summary().warnings == 0
+}
 ```
 
 ## Fixes that change results

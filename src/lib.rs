@@ -901,17 +901,8 @@ impl<'a> Page<'a> {
     /// `bold` / `aa` / `resampling` as needed. This supersedes the bespoke
     /// `render_bold` / `render_aa` / `render_scaled*` methods.
     pub fn render_with(&self, opts: &djvu_render::RenderOptions) -> Result<Pixmap, Error> {
-        self.render_with_limits(opts, self.page.resource_limits())
-    }
-
-    /// Render with caller-supplied [`RenderOptions`](djvu_render::RenderOptions) and an optional limit override.
-    pub fn render_with_limits(
-        &self,
-        opts: &djvu_render::RenderOptions,
-        limits: Option<crate::resource_limits::ResourceLimits>,
-    ) -> Result<Pixmap, Error> {
         djvu_render::RenderRequest::new(opts.clone())
-            .limits(limits)
+            .limits(self.page.resource_limits())
             .operation("render_pixmap")
             .pixmap(self.page)
             .map_err(Error::Render)
@@ -1332,9 +1323,9 @@ mod tests {
         let page = doc.page(0).unwrap();
         let limits =
             crate::resource_limits::ResourceLimits::default().with_max_render_pixels(Some(1));
-        let err = page
-            .render_with_limits(&page.options_for_size(64, 64), Some(limits))
-            .unwrap_err();
+        let request = crate::djvu_render::RenderRequest::new(page.options_for_size(64, 64))
+            .limits(Some(limits));
+        let err = page.render_request(&request).unwrap_err();
         let limit = err.resource_limit().expect("typed limit");
         assert_eq!(
             limit.axis,

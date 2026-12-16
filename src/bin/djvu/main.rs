@@ -5,9 +5,9 @@ use std::{
 
 use clap::{Parser, Subcommand, ValueEnum};
 use djvu_rs::{
-    ComponentGraph, ComponentNodeKind, Document,
+    ComponentGraph, ComponentNodeKind, Document, ResourceLimits,
     iff::ChunkRecord,
-    validate::{Layer as ValidationLayer, ResourceLimits, ValidateOptions, ValidationReport},
+    validate::{Layer as ValidationLayer, ValidateOptions, ValidationReport},
 };
 use serde_json::{Map, Value, json};
 

@@ -14,9 +14,9 @@ mod decode;
 #[cfg(feature = "std")]
 mod encode;
 
+pub use decode::bzz_decode;
 #[cfg(feature = "parallel")]
 pub use decode::bzz_decode_parallel;
-pub use decode::{bzz_decode, decode};
 #[cfg(feature = "std")]
 pub use encode::bzz_encode;
 

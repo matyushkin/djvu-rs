@@ -37,7 +37,7 @@ fn decode_bg44(chunks: &[&[u8]]) -> Option<Pixmap> {
 /// IW44 BG44 background: re-encode the first two BG44-bearing pages and assert
 /// the encoder output does not grow. Baseline 119_636 B (pages 2, 3) as of
 /// 2026-06-30: the default now matches DjVuLibre's c44 chroma convention —
-/// full-resolution chroma (`chroma_half = false`, for interop) delayed to slice 10
+/// full-resolution chroma (for interop) delayed to slice 10
 /// (`chroma_delay = 10`, which trims the full-chroma cost back to ~the original
 /// 119_230 B). Two pages keep the debug-mode test short while exercising the
 /// activation/refinement passes.
