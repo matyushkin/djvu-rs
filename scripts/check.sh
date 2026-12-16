@@ -13,6 +13,12 @@ run cargo clippy --all-targets -- -D warnings
 run cargo clippy --all-targets --features cli,epub,ffi -- -D warnings  # pdf/epub writers (#509)
 run cargo clippy --all-targets --features tiff -- -D warnings      # tiff ingest/export tree, which djvu-py now compiles
 run cargo check --all-targets --features ocr-onnx           # ocr_onnx test tree; its CI job runs only on main push, so PRs never gate it
+# Each export writer alone. The writers share modules behind `cfg(feature)`
+# gates, so an item that only one writer reads is dead code when another
+# builds without it. Mirrors four "Feature matrix" jobs of api-stability.yml.
+for writer in pdf epub cbz tiff; do
+  run cargo check --features "$writer"
+done
 run scripts/check_feature_hygiene.sh                        # decode-only default tree (#509)
 run scripts/check_package_versions.sh                       # py/npm versions track crate (#692)
 run cargo build --no-default-features                       # no_std (host)
