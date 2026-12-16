@@ -537,7 +537,10 @@ pub use component_graph::{
 
 /// Re-export the semantic diff API for callers that prefer the crate root.
 #[cfg(feature = "std")]
-pub use semantic_diff::{PlaneDiff, PlaneStatus, SemanticDiff, semantic_diff};
+pub use semantic_diff::{
+    ParsePlaneError, Plane, PlaneDiff, PlaneStatus, SemanticDiff, SemanticDiffOptions,
+    semantic_diff,
+};
 
 pub use resource_limits::{
     DEFAULT_MAX_RENDER_PIXELS, ParseOptions, ResourceLimitAxis, ResourceLimitExceeded,

@@ -100,7 +100,7 @@ pub(super) fn cmd_diff(
     a: &Path,
     b: &Path,
     json: bool,
-    planes: &[String],
+    planes: &[djvu_rs::semantic_diff::Plane],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let read = |path: &Path| {
         std::fs::read(path).map_err(|error| ValidateExit {
@@ -111,9 +111,10 @@ pub(super) fn cmd_diff(
     };
     let bytes_a = read(a)?;
     let bytes_b = read(b)?;
-    let filter = (!planes.is_empty()).then_some(planes);
+    let options = djvu_rs::semantic_diff::SemanticDiffOptions::default()
+        .with_planes((!planes.is_empty()).then(|| planes.to_vec()));
     let diff =
-        djvu_rs::semantic_diff::semantic_diff(&bytes_a, &bytes_b, filter).map_err(|error| {
+        djvu_rs::semantic_diff::semantic_diff(&bytes_a, &bytes_b, &options).map_err(|error| {
             ValidateExit {
                 code: 2,
                 silent: false,
@@ -127,7 +128,7 @@ pub(super) fn cmd_diff(
             .iter()
             .map(|plane| {
                 serde_json::json!({
-                    "plane": plane.plane,
+                    "plane": plane.plane.as_str(),
                     "status": match plane.status {
                         djvu_rs::semantic_diff::PlaneStatus::Match => "match",
                         djvu_rs::semantic_diff::PlaneStatus::Diverge => "diverge",

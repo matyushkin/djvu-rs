@@ -6,6 +6,9 @@
 //! list of human-readable details; encoding differences that decode to the
 //! same content compare as equal.
 
+use core::fmt;
+use core::str::FromStr;
+
 use crate::component_graph::ComponentGraph;
 use crate::djvu_document::{DjVuBookmark, DjVuDocument, DocError};
 use crate::metadata::DjVuMetadata;
@@ -21,13 +24,123 @@ pub enum PlaneStatus {
     Diverge,
 }
 
+/// One layer of a document that [`semantic_diff`] compares.
+///
+/// [`Plane::as_str`] gives the stable name that the `djvu diff` command prints
+/// and accepts. [`FromStr`] reads that name back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Plane {
+    /// Page count, size, and resolution (`pages`).
+    Pages,
+    /// Extracted text, with layout whitespace ignored (`text`).
+    Text,
+    /// Page annotations (`annotations`).
+    Annotations,
+    /// Document metadata (`metadata`).
+    Metadata,
+    /// The bookmark tree (`bookmarks`).
+    Bookmarks,
+    /// The bundled component directory and its includes (`component_graph`).
+    ComponentGraph,
+}
+
+impl Plane {
+    /// Every plane, in canonical evaluation and report order.
+    pub const ALL: [Plane; 6] = [
+        Plane::Pages,
+        Plane::Text,
+        Plane::Annotations,
+        Plane::Metadata,
+        Plane::Bookmarks,
+        Plane::ComponentGraph,
+    ];
+
+    /// The stable name of the plane: `pages`, `text`, `annotations`,
+    /// `metadata`, `bookmarks`, or `component_graph`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pages => "pages",
+            Self::Text => "text",
+            Self::Annotations => "annotations",
+            Self::Metadata => "metadata",
+            Self::Bookmarks => "bookmarks",
+            Self::ComponentGraph => "component_graph",
+        }
+    }
+}
+
+impl fmt::Display for Plane {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The error of parsing a [`Plane`] from a name that no plane has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ParsePlaneError {
+    /// The name that no plane has.
+    pub name: String,
+}
+
+impl fmt::Display for ParsePlaneError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown plane '{}'; expected one of ", self.name)?;
+        for (index, plane) in Plane::ALL.iter().enumerate() {
+            if index > 0 {
+                f.write_str(", ")?;
+            }
+            f.write_str(plane.as_str())?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ParsePlaneError {}
+
+impl FromStr for Plane {
+    type Err = ParsePlaneError;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Plane::ALL
+            .into_iter()
+            .find(|plane| plane.as_str() == name)
+            .ok_or_else(|| ParsePlaneError {
+                name: name.to_string(),
+            })
+    }
+}
+
+/// Controls which planes [`semantic_diff`] compares.
+///
+/// The default compares every plane.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SemanticDiffOptions {
+    /// The planes to compare, or `None` for all of them.
+    ///
+    /// The result lists the chosen planes in canonical order ([`Plane::ALL`]),
+    /// whatever the order here, and lists each plane once. `Some` of an empty
+    /// list compares nothing.
+    pub planes: Option<Vec<Plane>>,
+}
+
+impl SemanticDiffOptions {
+    /// Sets [`planes`](Self::planes).
+    #[must_use]
+    pub fn with_planes(mut self, planes: Option<Vec<Plane>>) -> Self {
+        self.planes = planes;
+        self
+    }
+}
+
 /// One compared plane and its outcome.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PlaneDiff {
-    /// Stable plane name: `pages`, `text`, `annotations`, `metadata`,
-    /// `bookmarks`, or `component_graph`.
-    pub plane: &'static str,
+    /// The plane that was compared.
+    pub plane: Plane,
     /// Whether the plane matched.
     pub status: PlaneStatus,
     /// Bounded human-readable divergence details (empty when matching).
@@ -51,59 +164,44 @@ impl SemanticDiff {
     }
 }
 
-/// All plane names, in canonical evaluation/report order.
-pub const PLANES: [&str; 6] = [
-    "pages",
-    "text",
-    "annotations",
-    "metadata",
-    "bookmarks",
-    "component_graph",
-];
-
 /// Cap on per-plane detail lines so a pathological pair cannot flood output.
 const MAX_DETAILS: usize = 8;
 
 /// Compare two documents semantically.
 ///
-/// `planes` filters which planes are evaluated (`None` = all). Unknown plane
-/// names are ignored. Parse failures of either input are hard errors — a
-/// document that cannot be opened cannot be compared; use `djvu validate` for
-/// damaged files.
+/// [`SemanticDiffOptions::planes`] filters which planes are evaluated. Parse
+/// failures of either input are hard errors — a document that cannot be opened
+/// cannot be compared; use `djvu validate` for damaged files.
 pub fn semantic_diff(
     a: &[u8],
     b: &[u8],
-    planes: Option<&[String]>,
+    options: &SemanticDiffOptions,
 ) -> Result<SemanticDiff, DocError> {
     let doc_a = DjVuDocument::parse(a)?;
     let doc_b = DjVuDocument::parse(b)?;
 
-    let wanted =
-        |name: &str| -> bool { planes.is_none_or(|list| list.iter().any(|plane| plane == name)) };
-
     let mut result = SemanticDiff { planes: Vec::new() };
-    if wanted("pages") {
-        result.planes.push(diff_pages(&doc_a, &doc_b)?);
-    }
-    if wanted("text") {
-        result.planes.push(diff_text(&doc_a, &doc_b)?);
-    }
-    if wanted("annotations") {
-        result.planes.push(diff_annotations(&doc_a, &doc_b)?);
-    }
-    if wanted("metadata") {
-        result.planes.push(diff_metadata(&doc_a, &doc_b)?);
-    }
-    if wanted("bookmarks") {
-        result.planes.push(diff_bookmarks(&doc_a, &doc_b));
-    }
-    if wanted("component_graph") {
-        result.planes.push(diff_component_graph(a, b));
+    for plane in Plane::ALL {
+        if !options
+            .planes
+            .as_ref()
+            .is_none_or(|list| list.contains(&plane))
+        {
+            continue;
+        }
+        result.planes.push(match plane {
+            Plane::Pages => diff_pages(&doc_a, &doc_b)?,
+            Plane::Text => diff_text(&doc_a, &doc_b)?,
+            Plane::Annotations => diff_annotations(&doc_a, &doc_b)?,
+            Plane::Metadata => diff_metadata(&doc_a, &doc_b)?,
+            Plane::Bookmarks => diff_bookmarks(&doc_a, &doc_b),
+            Plane::ComponentGraph => diff_component_graph(a, b),
+        });
     }
     Ok(result)
 }
 
-fn plane(plane: &'static str, details: Vec<String>) -> PlaneDiff {
+fn plane_diff(plane: Plane, details: Vec<String>) -> PlaneDiff {
     let status = if details.is_empty() {
         PlaneStatus::Match
     } else {
@@ -164,7 +262,7 @@ fn diff_pages(a: &DjVuDocument, b: &DjVuDocument) -> Result<PlaneDiff, DocError>
             ));
         }
     }
-    Ok(plane("pages", details))
+    Ok(plane_diff(Plane::Pages, details))
 }
 
 fn diff_text(a: &DjVuDocument, b: &DjVuDocument) -> Result<PlaneDiff, DocError> {
@@ -188,7 +286,7 @@ fn diff_text(a: &DjVuDocument, b: &DjVuDocument) -> Result<PlaneDiff, DocError> 
             ));
         }
     }
-    Ok(plane("text", details))
+    Ok(plane_diff(Plane::Text, details))
 }
 
 fn diff_annotations(a: &DjVuDocument, b: &DjVuDocument) -> Result<PlaneDiff, DocError> {
@@ -214,7 +312,7 @@ fn diff_annotations(a: &DjVuDocument, b: &DjVuDocument) -> Result<PlaneDiff, Doc
             ));
         }
     }
-    Ok(plane("annotations", details))
+    Ok(plane_diff(Plane::Annotations, details))
 }
 
 fn metadata_signature(meta: &DjVuMetadata) -> String {
@@ -251,7 +349,7 @@ fn diff_metadata(a: &DjVuDocument, b: &DjVuDocument) -> Result<PlaneDiff, DocErr
             sig_b.map_or("absent".to_string(), |s| excerpt(&s.replace('\n', "; "))),
         ));
     }
-    Ok(plane("metadata", details))
+    Ok(plane_diff(Plane::Metadata, details))
 }
 
 fn bookmark_signature(bookmarks: &[DjVuBookmark], out: &mut String, depth: usize) {
@@ -291,7 +389,7 @@ fn diff_bookmarks(a: &DjVuDocument, b: &DjVuDocument) -> PlaneDiff {
             });
         details.push(first);
     }
-    plane("bookmarks", details)
+    plane_diff(Plane::Bookmarks, details)
 }
 
 fn zone_kind_name(kind: &TextZoneKind) -> &'static str {
@@ -377,7 +475,7 @@ fn diff_component_graph(a: &[u8], b: &[u8]) -> PlaneDiff {
             }
         }
     }
-    plane("component_graph", details)
+    plane_diff(Plane::ComponentGraph, details)
 }
 
 #[cfg(test)]
@@ -395,9 +493,10 @@ mod tests {
     #[test]
     fn identical_documents_match_on_every_plane() {
         let bytes = fixture("DjVu3Spec_bundled.djvu");
-        let diff = semantic_diff(&bytes, &bytes, None).expect("diff");
+        let diff = semantic_diff(&bytes, &bytes, &SemanticDiffOptions::default()).expect("diff");
         assert!(diff.is_identical(), "planes: {:?}", diff.planes);
-        assert_eq!(diff.planes.len(), PLANES.len());
+        let planes: Vec<Plane> = diff.planes.iter().map(|plane| plane.plane).collect();
+        assert_eq!(planes, Plane::ALL);
     }
 
     #[test]
@@ -410,13 +509,13 @@ mod tests {
                 .join("cable_1973_100133.djvu"),
         )
         .expect("corpus fixture");
-        let diff = semantic_diff(&a, &b, None).expect("diff");
+        let diff = semantic_diff(&a, &b, &SemanticDiffOptions::default()).expect("diff");
         assert!(!diff.is_identical());
         // Page counts differ, so at minimum the pages plane diverges.
         let pages = diff
             .planes
             .iter()
-            .find(|plane| plane.plane == "pages")
+            .find(|plane| plane.plane == Plane::Pages)
             .expect("pages plane present");
         assert_eq!(pages.status, PlaneStatus::Diverge);
     }
@@ -424,10 +523,64 @@ mod tests {
     #[test]
     fn plane_filter_limits_evaluation() {
         let bytes = fixture("DjVu3Spec_bundled.djvu");
-        let planes = vec!["text".to_string()];
-        let diff = semantic_diff(&bytes, &bytes, Some(&planes)).expect("diff");
+        let options = SemanticDiffOptions::default().with_planes(Some(vec![Plane::Text]));
+        let diff = semantic_diff(&bytes, &bytes, &options).expect("diff");
         assert_eq!(diff.planes.len(), 1);
-        assert_eq!(diff.planes[0].plane, "text");
+        assert_eq!(diff.planes[0].plane, Plane::Text);
+    }
+
+    #[test]
+    fn plane_filter_reports_in_canonical_order_once() {
+        let bytes = fixture("DjVu3Spec_bundled.djvu");
+        let options = SemanticDiffOptions::default().with_planes(Some(vec![
+            Plane::Bookmarks,
+            Plane::Pages,
+            Plane::Bookmarks,
+        ]));
+        let diff = semantic_diff(&bytes, &bytes, &options).expect("diff");
+        let planes: Vec<Plane> = diff.planes.iter().map(|plane| plane.plane).collect();
+        assert_eq!(planes, [Plane::Pages, Plane::Bookmarks]);
+    }
+
+    #[test]
+    fn empty_plane_filter_compares_nothing() {
+        let bytes = fixture("DjVu3Spec_bundled.djvu");
+        let options = SemanticDiffOptions::default().with_planes(Some(Vec::new()));
+        let diff = semantic_diff(&bytes, &bytes, &options).expect("diff");
+        assert!(diff.planes.is_empty());
+    }
+
+    #[test]
+    fn every_plane_round_trips_through_its_name() {
+        for plane in Plane::ALL {
+            assert_eq!(plane.as_str().parse::<Plane>(), Ok(plane));
+            assert_eq!(plane.to_string(), plane.as_str());
+        }
+    }
+
+    #[test]
+    fn plane_names_are_the_released_strings() {
+        let names: Vec<&str> = Plane::ALL.iter().map(|plane| plane.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "pages",
+                "text",
+                "annotations",
+                "metadata",
+                "bookmarks",
+                "component_graph"
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_plane_name_is_rejected() {
+        for name in ["", "page", "Pages", "text ", "component-graph"] {
+            let error = name.parse::<Plane>().expect_err(name);
+            assert_eq!(error.name, name);
+            assert!(error.to_string().contains("component_graph"));
+        }
     }
 
     #[test]
@@ -455,11 +608,11 @@ mod tests {
         // reads metadata from, as `djvused set-meta` does; later edits reuse it.
         for (before, after, graph_changes) in [(&original, &first, true), (&first, &second, false)]
         {
-            let diff = semantic_diff(before, after, None).expect("diff");
+            let diff = semantic_diff(before, after, &SemanticDiffOptions::default()).expect("diff");
             for plane in &diff.planes {
                 let expected = match plane.plane {
-                    "metadata" => PlaneStatus::Diverge,
-                    "component_graph" if graph_changes => PlaneStatus::Diverge,
+                    Plane::Metadata => PlaneStatus::Diverge,
+                    Plane::ComponentGraph if graph_changes => PlaneStatus::Diverge,
                     _ => PlaneStatus::Match,
                 };
                 assert_eq!(
@@ -474,8 +627,8 @@ mod tests {
     #[test]
     fn details_are_bounded() {
         let details: Vec<String> = (0..40).map(|i| format!("detail {i}")).collect();
-        let plane = plane("pages", details);
-        assert!(plane.details.len() <= MAX_DETAILS + 1);
-        assert!(plane.details.last().unwrap().contains("more"));
+        let diff = plane_diff(Plane::Pages, details);
+        assert!(diff.details.len() <= MAX_DETAILS + 1);
+        assert!(diff.details.last().unwrap().contains("more"));
     }
 }

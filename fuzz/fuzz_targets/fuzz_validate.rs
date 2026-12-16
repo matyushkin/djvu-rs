@@ -40,7 +40,11 @@ fuzz_target!(|data: &[u8]| {
 
     let _ = djvu_rs::validate::validate_planned_output(data);
 
-    if let Ok(diff) = djvu_rs::semantic_diff::semantic_diff(data, data, None) {
+    if let Ok(diff) = djvu_rs::semantic_diff::semantic_diff(
+        data,
+        data,
+        &djvu_rs::semantic_diff::SemanticDiffOptions::default(),
+    ) {
         // A document compared with itself must never diverge.
         assert!(diff.is_identical());
     }

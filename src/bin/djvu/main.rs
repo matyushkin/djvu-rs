@@ -119,8 +119,9 @@ enum Cmd {
         #[arg(short, long)]
         json: bool,
         /// Compare only the named planes (repeatable). Default: all planes.
+        /// Names: pages, text, annotations, metadata, bookmarks, component_graph.
         #[arg(long = "plane")]
-        planes: Vec<String>,
+        planes: Vec<djvu_rs::semantic_diff::Plane>,
     },
     /// Render pages to PNG, PDF, CBZ, or EPUB.
     ///
