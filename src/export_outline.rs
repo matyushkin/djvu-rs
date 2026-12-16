@@ -107,6 +107,7 @@ pub(crate) fn select<'a>(
 }
 
 /// The number of items in `items`, nested ones included.
+#[cfg(any(test, feature = "pdf"))] // read only by the PDF outline
 pub(crate) fn count(items: &[OutlineItem<'_>]) -> usize {
     items.iter().map(|item| 1 + count(&item.children)).sum()
 }
