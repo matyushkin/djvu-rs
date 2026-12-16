@@ -6,7 +6,7 @@
 #![cfg(feature = "pdf")]
 
 use djvu_rs::djvu_document::DjVuDocument;
-use djvu_rs::pdf::djvu_to_pdf;
+use djvu_rs::pdf::{PdfOptions, djvu_to_pdf};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> PathBuf {
@@ -44,7 +44,7 @@ fn pdf_contains(pdf: &[u8], pattern: &[u8]) -> bool {
 #[test]
 fn test_single_page_iw44_background() {
     let doc = load_doc("boy.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     // Should have exactly 1 page
     assert!(pdf_contains(&pdf, b"/Count 1"));
@@ -57,7 +57,7 @@ fn test_single_page_iw44_background() {
 #[test]
 fn test_bilevel_page_with_mask() {
     let doc = load_doc("boy_jb2.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     assert!(pdf_contains(&pdf, b"/Count 1"));
     // Should have an ImageMask for the JB2 foreground
@@ -67,7 +67,7 @@ fn test_bilevel_page_with_mask() {
 #[test]
 fn test_multi_page_bundled() {
     let doc = load_doc("DjVu3Spec_bundled.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     // DjVu3Spec has multiple pages
     assert!(pdf_contains(&pdf, b"/Count "), "should have page count");
@@ -83,7 +83,7 @@ fn test_multi_page_bundled() {
 fn test_3layer_composite() {
     // chicken.djvu is a 3-layer document (BG44 + FG44 + Sjbz)
     let doc = load_doc("chicken.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     // Should have RGB background image
     assert!(pdf_contains(&pdf, b"/ColorSpace /DeviceRGB"));
@@ -95,7 +95,7 @@ fn test_3layer_composite() {
 fn test_text_layer_invisible() {
     // DjVu3Spec has text layers on some pages
     let doc = load_doc("DjVu3Spec_bundled.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
 
     // Content streams are FlateDecode-compressed, so we check for:
     // 1. Font resource references in page objects (not compressed)
@@ -118,7 +118,7 @@ fn test_bookmarks_outline() {
     let bookmarks = doc.bookmarks();
 
     if !bookmarks.is_empty() {
-        let pdf = djvu_to_pdf(&doc).unwrap();
+        let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
         assert_valid_pdf_structure(&pdf);
         // Should have outline objects
         assert!(
@@ -138,7 +138,7 @@ fn test_bookmarks_outline() {
 #[test]
 fn test_hyperlinks_annotations() {
     let doc = load_doc("links.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
 
     // Check page has hyperlinks
@@ -163,7 +163,7 @@ fn test_hyperlinks_annotations() {
 #[test]
 fn test_colorbook_multicolor_foreground() {
     let doc = load_doc("colorbook.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     // Should still produce valid PDF with color foreground
     assert!(pdf_contains(&pdf, b"/Type /Page"));
@@ -172,7 +172,7 @@ fn test_colorbook_multicolor_foreground() {
 #[test]
 fn test_rotated_page() {
     let doc = load_doc("boy_jb2_rotate90.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     assert!(pdf_contains(&pdf, b"/Type /Page"));
 }
@@ -187,7 +187,7 @@ fn test_rotated_pages_carry_pdf_rotate() {
         ("boy_jb2_rotate270.djvu", Some(&b"/Rotate 270"[..])),
         ("boy_jb2.djvu", None),
     ] {
-        let pdf = djvu_to_pdf(&load_doc(name)).unwrap();
+        let pdf = djvu_to_pdf(&load_doc(name), &PdfOptions::default()).unwrap();
         assert_valid_pdf_structure(&pdf);
         match rotate {
             Some(entry) => assert!(pdf_contains(&pdf, entry), "{name}: missing /Rotate"),
@@ -209,7 +209,7 @@ fn test_pdf_output_nonzero_size() {
     ];
     for name in &fixtures {
         let doc = load_doc(name);
-        let pdf = djvu_to_pdf(&doc).unwrap();
+        let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
         assert!(
             pdf.len() > 100,
             "{name} produced suspiciously small PDF ({} bytes)",
@@ -227,7 +227,7 @@ fn test_pdf_output_nonzero_size() {
 #[test]
 fn test_fgbz_colored_foreground_multi_stencil() {
     let doc = load_doc("navm_fgbz.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert_valid_pdf_structure(&pdf);
     // More than one stencil layer on at least one page.
     assert!(
@@ -252,7 +252,7 @@ fn test_fgbz_colored_foreground_multi_stencil() {
 #[test]
 fn test_fgbz_shared_dict_mask_present() {
     let doc = load_doc("navm_fgbz.djvu");
-    let pdf = djvu_to_pdf(&doc).unwrap();
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
     assert!(
         pdf_contains(&pdf, b"/ImageMask true"),
         "shared-dict pages must embed foreground ImageMask stencils"
@@ -303,7 +303,7 @@ fn damaged_page_fails_pdf_export() {
     let doc = DjVuDocument::parse(&damaged).unwrap();
 
     assert!(
-        djvu_to_pdf(&doc).is_err(),
+        djvu_to_pdf(&doc, &PdfOptions::default()).is_err(),
         "a damaged page must fail the export, not become a blank page"
     );
 }

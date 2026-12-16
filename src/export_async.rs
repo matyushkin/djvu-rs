@@ -39,7 +39,7 @@ use crate::djvu_async::JoinFailure;
 use crate::djvu_document::DjVuDocument;
 
 #[cfg(feature = "pdf")]
-use crate::pdf::{PdfError, PdfOptions, djvu_to_pdf_to_writer};
+use crate::pdf::{PdfError, PdfOptions, djvu_to_pdf_writer};
 
 /// Number of chunks held between the blocking writer and the async sink.
 const CHANNEL_CAPACITY: usize = 8;
@@ -115,7 +115,7 @@ where
     }
 }
 
-/// Errors from [`djvu_to_pdf_to_async_writer`].
+/// Errors from [`djvu_to_pdf_async_writer`].
 #[cfg(feature = "pdf")]
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -150,7 +150,7 @@ pub enum AsyncPdfError {
 /// provide atomic replacement (that policy belongs to the CLI/application
 /// layer).
 #[cfg(feature = "pdf")]
-pub async fn djvu_to_pdf_to_async_writer<W: AsyncWrite + Unpin>(
+pub async fn djvu_to_pdf_async_writer<W: AsyncWrite + Unpin>(
     doc: Arc<DjVuDocument>,
     opts: &PdfOptions,
     sink: &mut W,
@@ -158,7 +158,7 @@ pub async fn djvu_to_pdf_to_async_writer<W: AsyncWrite + Unpin>(
     let opts = opts.clone();
     let (sender, receiver) = mpsc::channel(CHANNEL_CAPACITY);
     let task = tokio::task::spawn_blocking(move || {
-        djvu_to_pdf_to_writer(&doc, &opts, ChannelWriter::new(sender))
+        djvu_to_pdf_writer(&doc, &opts, ChannelWriter::new(sender))
     });
 
     drain_channel(receiver, task, sink)
@@ -324,7 +324,7 @@ mod tests {
 
         let result = tokio::time::timeout(
             Duration::from_secs(10),
-            djvu_to_pdf_to_async_writer(doc, &PdfOptions::default(), &mut sink),
+            djvu_to_pdf_async_writer(doc, &PdfOptions::default(), &mut sink),
         )
         .await
         .expect("async PDF export must shut down its blocking task");

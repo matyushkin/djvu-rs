@@ -123,19 +123,35 @@ def test_cbz_rejects_a_diagonal_rotation(doc):
 
 
 def test_to_tiff_produces_a_tiff(doc):
-    data = doc.to_tiff(scale=0.25)
+    data = doc.to_tiff(dpi=75)
     assert data[:4] in (b"II*\x00", b"MM\x00*")
+
+
+def test_tiff_dpi_sets_the_size_of_a_colour_export(doc):
+    own = doc.to_tiff()
+    reduced = doc.to_tiff(dpi=75)
+    assert len(reduced) < len(own)
+    # 0 is the resolution stored in the file, and so is a value above it.
+    assert doc.to_tiff(dpi=0) == own
+    assert doc.to_tiff(dpi=100_000) == own
+
+
+def test_tiff_no_longer_takes_scale(doc):
+    with pytest.raises(TypeError):
+        doc.to_tiff(scale=0.25)
+    with pytest.raises(TypeError):
+        doc.write_tiff("unused.tiff", scale=0.25)
 
 
 def test_write_tiff_matches_to_tiff(doc, tmp_path):
     out = tmp_path / "out.tiff"
-    doc.write_tiff(str(out), scale=0.25)
-    assert out.read_bytes() == doc.to_tiff(scale=0.25)
+    doc.write_tiff(str(out), dpi=75)
+    assert out.read_bytes() == doc.to_tiff(dpi=75)
 
 
 def test_tiff_bilevel_differs_from_colour(doc):
-    colour = doc.to_tiff(scale=0.25, mode="color")
-    bilevel = doc.to_tiff(scale=0.25, mode="bilevel")
+    colour = doc.to_tiff(dpi=75, mode="color")
+    bilevel = doc.to_tiff(dpi=75, mode="bilevel")
     assert colour != bilevel
 
 
@@ -198,18 +214,18 @@ def test_epub_page_selection(doc, tmp_path):
 
 
 def test_tiff_page_selection(doc, tmp_path):
-    assert _tiff_page_count(doc.to_tiff(scale=0.25)) == 2
-    assert _tiff_page_count(doc.to_tiff(scale=0.25, pages=[1])) == 1
-    assert _tiff_page_count(doc.to_tiff(scale=0.25, pages=[1, 1, 0])) == 3
+    assert _tiff_page_count(doc.to_tiff(dpi=75)) == 2
+    assert _tiff_page_count(doc.to_tiff(dpi=75, pages=[1])) == 1
+    assert _tiff_page_count(doc.to_tiff(dpi=75, pages=[1, 1, 0])) == 3
     out = tmp_path / "picked.tiff"
-    doc.write_tiff(str(out), scale=0.25, pages=[1, 0])
-    assert out.read_bytes() == doc.to_tiff(scale=0.25, pages=[1, 0])
+    doc.write_tiff(str(out), dpi=75, pages=[1, 0])
+    assert out.read_bytes() == doc.to_tiff(dpi=75, pages=[1, 0])
 
 
 def test_tiff_page_selection_in_every_bilevel_layout(doc):
     for compression in ("deflate", "g4"):
         data = doc.to_tiff(
-            mode="bilevel", scale=0.25, bilevel_compression=compression, pages=[1, 0]
+            mode="bilevel", dpi=75, bilevel_compression=compression, pages=[1, 0]
         )
         assert data[:4] == b"II*\x00"
         assert _tiff_page_count(data) == 2

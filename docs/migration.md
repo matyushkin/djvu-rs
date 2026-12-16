@@ -29,7 +29,7 @@ API, so a requirement of `djvu-rs = "1"` selects every later `1.x` release.
 | [0.38.0](#0380) | renders pages that carry a rotation, uses `render_into` or `render_region`, writes metadata, exports PDF, or matches on `DjvmError` |
 | [0.45.0](#0450) | builds with Rust older than 1.89 |
 | [0.46.0](#0460) | enables the feature `ocr-neural` or `ocr-neural-candle`, or runs `djvu ocr --backend candle` |
-| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new` |
+| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`) |
 
 The calls below did not change between 0.30 and 0.45. Code that uses nothing
 else compiles after the version bump alone:
@@ -717,7 +717,7 @@ fn options() -> RenderOptions {
 }
 
 fn pdf_options() -> PdfOptions {
-    PdfOptions::default().with_output_dpi(150)
+    PdfOptions::default().with_dpi(150)
 }
 ```
 
@@ -981,6 +981,99 @@ error of its format. The sink then holds a complete file with the pages
 written so far. Before, a cancelled PDF had no cross-reference table, a
 cancelled EPUB had no navigation document and a cancelled G4 TIFF ended in a
 link to a page that was never written.
+
+### The four export writers share one set of names and one `dpi` rule
+
+The PDF, EPUB, CBZ and TIFF writers named their entry points and their size
+option in four ways. They now use one set of names and one rule.
+
+| Before | After |
+|--------|-------|
+| `djvu_to_pdf(&doc)` | `djvu_to_pdf(&doc, &PdfOptions::default())` |
+| `djvu_to_pdf_with_options(&doc, &opts)` | `djvu_to_pdf(&doc, &opts)` |
+| `djvu_to_pdf_to_writer` | `djvu_to_pdf_writer` |
+| `djvu_to_pdf_to_writer_with_observer` | `djvu_to_pdf_writer_with_observer` |
+| `djvu_to_pdf_to_async_writer` | `djvu_to_pdf_async_writer` |
+| `PdfOptions::output_dpi`, `with_output_dpi` | `PdfOptions::dpi`, `with_dpi` |
+| `TiffOptions::scale: f32`, `with_scale` | `TiffOptions::dpi: u32`, `with_dpi` |
+| `EpubOptions::adaptive`, `with_adaptive` | `EpubOptions::adaptive_raster`, `with_adaptive_raster` |
+
+The names `djvu_to_epub`, `djvu_to_cbz`, `djvu_to_tiff` and their `_writer`
+and `_writer_with_observer` forms did not change. The Python keyword
+`adaptive` did not change either.
+
+`dpi` is a `u32` in all four options structs, and it follows one rule:
+
+- `0` means the resolution stored in the file.
+- A value above the resolution of the page also gives the resolution of the
+  page. No writer upscales.
+- A value below it gives a smaller page.
+
+What this changes for you:
+
+- **CBZ and EPUB no longer upscale.** `CbzOptions::dpi` and
+  `EpubOptions::dpi` made a page larger when the value was above the
+  resolution of the page. They now stop at the resolution of the page. The
+  CBZ and EPUB files of a page at 300 dpi with `dpi` set to 600 are now
+  the same as with `dpi` set to 300. The defaults (150 for CBZ and EPUB) do
+  not change. A page stored below 150 dpi is no longer upscaled to 150 dpi
+  by default.
+- **`dpi = 0` is no longer a page of 1 by 1 pixel** in CBZ and EPUB. It is
+  the resolution stored in the file.
+- **TIFF takes `dpi`, not `scale`.** `scale` was a factor of the page
+  resolution. The default `TiffOptions::default()` still gives the page at
+  its stored resolution (`dpi = 0` is the old `scale = 1.0`), so its output
+  does not change. To keep a smaller `scale`, convert it:
+  `dpi = round(scale * page dpi)`. There is no replacement for a `scale`
+  above `1.0`: the TIFF writer no longer upscales. The resolution tag of a
+  reduced color TIFF is now the `dpi` you passed. Before, it was
+  `round(page dpi * scale)`.
+- **`dpi` applies to color TIFF only.** In `TiffMode::Bilevel` the writer
+  stores the mask at the resolution of the file, as before. A bilevel page
+  of a PDF is the same.
+- **PDF** already stopped at the resolution of the page. Only its names
+  change.
+- **Python.** `to_tiff` and `write_tiff` take `dpi: int = 0` in place of
+  `scale: float = 1.0`. There is no alias: `scale=` raises `TypeError`.
+  `to_pdf`, `to_epub` and `to_cbz` keep their names and defaults.
+
+Before:
+
+```rust,ignore
+use djvu_rs::pdf::{PdfOptions, djvu_to_pdf, djvu_to_pdf_with_options};
+use djvu_rs::tiff_export::{TiffOptions, djvu_to_tiff};
+
+let pdf = djvu_to_pdf(&doc)?;
+let pdf = djvu_to_pdf_with_options(&doc, &PdfOptions::default().with_output_dpi(150))?;
+// Half the resolution of the page.
+let tiff = djvu_to_tiff(&doc, &TiffOptions::default().with_scale(0.5))?;
+```
+
+After:
+
+```rust
+# #[cfg(all(feature = "pdf", feature = "tiff", feature = "epub"))]
+# mod after {
+use djvu_rs::DjVuDocument;
+use djvu_rs::epub::EpubOptions;
+use djvu_rs::pdf::{PdfError, PdfOptions, djvu_to_pdf};
+use djvu_rs::tiff_export::{TiffError, TiffOptions, djvu_to_tiff};
+
+pub fn pdf(doc: &DjVuDocument) -> Result<Vec<u8>, PdfError> {
+    djvu_to_pdf(doc, &PdfOptions::default().with_dpi(150))
+}
+
+/// Half the resolution of a page that is stored at 300 dpi: `scale = 0.5`
+/// becomes `dpi = round(0.5 * 300)`.
+pub fn tiff(doc: &DjVuDocument) -> Result<Vec<u8>, TiffError> {
+    djvu_to_tiff(doc, &TiffOptions::default().with_dpi(150))
+}
+
+pub fn epub_options() -> EpubOptions {
+    EpubOptions::default().with_adaptive_raster(true)
+}
+# }
+```
 
 ### The `jpeg` feature is removed
 

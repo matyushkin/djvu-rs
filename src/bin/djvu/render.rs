@@ -294,13 +294,13 @@ pub(super) fn render_pdf_structured(
     let doc = djvu_rs::djvu_document::DjVuDocument::parse(&data)?;
     let mut opts = djvu_rs::pdf::PdfOptions::default();
     if let Some(dpi) = dpi {
-        opts = opts.with_output_dpi(dpi);
+        opts = opts.with_dpi(dpi);
     }
     // Stream straight to a sibling temp file (#606), then atomically commit
     // only a complete PDF — the whole document is never buffered.
     write_atomic_with(output, |file| {
         let mut writer = std::io::BufWriter::new(file);
-        djvu_rs::pdf::djvu_to_pdf_to_writer(&doc, &opts, &mut writer)?;
+        djvu_rs::pdf::djvu_to_pdf_writer(&doc, &opts, &mut writer)?;
         use std::io::Write;
         writer.flush()?;
         writer

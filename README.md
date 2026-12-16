@@ -72,11 +72,11 @@ PDF export (`pdf` feature) keeps selectable text, bookmarks, and hyperlinks,
 and embeds the IW44/JB2 image data losslessly:
 
 ```rust,no_run
-use djvu_rs::{DjVuDocument, pdf::djvu_to_pdf};
+use djvu_rs::{DjVuDocument, pdf::{PdfOptions, djvu_to_pdf}};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc = DjVuDocument::parse(&std::fs::read("book.djvu")?)?;
-    std::fs::write("book.pdf", djvu_to_pdf(&doc)?)?;
+    std::fs::write("book.pdf", djvu_to_pdf(&doc, &PdfOptions::default())?)?;
     Ok(())
 }
 ```

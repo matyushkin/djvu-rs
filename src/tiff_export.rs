@@ -11,11 +11,14 @@
 //! ## Modes
 //!
 //! - **Color** (`TiffMode::Color`): each page is rendered to an RGB Pixmap
-//!   and written as a 24-bit RGB TIFF strip.
+//!   and written as a 24-bit RGB TIFF strip. [`TiffOptions::dpi`](crate::tiff_export::TiffOptions::dpi) sets its
+//!   size; the default `0` keeps the resolution stored in the file, and a
+//!   larger value never upscales.
 //! - **Bilevel** (`TiffMode::Bilevel`): the foreground mask is extracted,
 //!   turned to the page's display orientation, and written as an 8-bit
 //!   grayscale strip (0 = black, 255 = white) or a CCITT G4 strip. Pages with
-//!   no mask fall back to a blank white page.
+//!   no mask fall back to a blank white page. `dpi` has no effect here: the
+//!   mask keeps the file's resolution.
 //!
 //! ## Example
 //!
@@ -166,8 +169,16 @@ pub enum TiffBilevelCompression {
 pub struct TiffOptions {
     /// Rendering mode.
     pub mode: TiffMode,
-    /// Scale factor for color rendering (1.0 = native resolution).
-    pub scale: f32,
+    /// Output resolution in DPI for [`TiffMode::Color`]. Defaults to `0`.
+    ///
+    /// `0` means the resolution stored in the file. The writer never
+    /// upscales: a value above the page's own resolution also gives the
+    /// page's own resolution. A smaller value renders the page at that
+    /// resolution and writes it as the page's resolution tag.
+    ///
+    /// [`TiffMode::Bilevel`] ignores this value. It writes the mask at the
+    /// file's resolution, because resampling a 1-bit mask damages text.
+    pub dpi: u32,
     /// Compression for bilevel pages (default: the historical Deflate).
     pub bilevel_compression: TiffBilevelCompression,
     /// 0-based page indices to export; `None` = all pages in order.
@@ -187,10 +198,10 @@ impl TiffOptions {
         self
     }
 
-    /// Sets [`scale`](Self::scale).
+    /// Sets [`dpi`](Self::dpi).
     #[must_use]
-    pub fn with_scale(mut self, scale: f32) -> Self {
-        self.scale = scale;
+    pub fn with_dpi(mut self, dpi: u32) -> Self {
+        self.dpi = dpi;
         self
     }
 
@@ -213,7 +224,7 @@ impl Default for TiffOptions {
     fn default() -> Self {
         TiffOptions {
             mode: TiffMode::Color,
-            scale: 1.0,
+            dpi: 0,
             bilevel_compression: TiffBilevelCompression::default(),
             pages: None,
         }
@@ -291,7 +302,7 @@ pub fn djvu_to_tiff_writer_with_observer<W: Write + Seek>(
     writer: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), TiffError> {
-    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Scale(opts.scale))?;
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::at_dpi(opts.dpi))?;
     if opts.mode == TiffMode::Bilevel && opts.bilevel_compression == TiffBilevelCompression::G4 {
         return write_bilevel_g4_tiff(&job, writer, observer);
     }
@@ -309,7 +320,7 @@ pub fn djvu_to_tiff_writer_with_observer<W: Write + Seek>(
         |page| {
             #[cfg(feature = "parallel")]
             {
-                build_page_image(&page.page, page.size, opts)
+                build_page_image(&page.page, page.size, page.dpi, opts)
             }
             #[cfg(not(feature = "parallel"))]
             {
@@ -371,7 +382,7 @@ impl<W: Write + Seek> Encoder<W> {
 struct TiffSink<'a, W: Write + Seek> {
     encoder: Encoder<W>,
     /// Read by the streaming path only: a built [`PageImage`] already has
-    /// the mode and the scale applied.
+    /// the mode and the size applied.
     #[cfg_attr(feature = "parallel", allow(dead_code))]
     opts: &'a TiffOptions,
 }
@@ -390,9 +401,7 @@ impl<W: Write + Seek> PageSink for TiffSink<'_, W> {
         #[cfg(not(feature = "parallel"))]
         {
             match self.opts.mode {
-                TiffMode::Color => {
-                    write_color_page(encoder, &page.page, page.size, self.opts.scale)
-                }
+                TiffMode::Color => write_color_page(encoder, &page.page, page.size, page.dpi),
                 TiffMode::Bilevel => write_bilevel_page(encoder, &page.page),
             }
         }
@@ -435,12 +444,12 @@ enum PageImageData {
 fn build_page_image(
     page: &DjVuPage,
     size: RenderSize,
+    dpi: u32,
     opts: &TiffOptions,
 ) -> Result<PageImage, TiffError> {
     match opts.mode {
         TiffMode::Color => {
             let (w, h, ropts) = color_render_options(size);
-            let dpi = (page.dpi() as f32 * opts.scale).round() as u32;
             // Materialise the same RGB the sequential path writes: collect the
             // streamed rows when streamable (byte-identical to the strip path),
             // else fall back to the full-pixmap path for non-streamable options.
@@ -503,10 +512,9 @@ fn write_color_page<W: Write + Seek>(
     encoder: &mut TiffEncoder<W>,
     page: &DjVuPage,
     size: RenderSize,
-    scale: f32,
+    dpi: u32,
 ) -> Result<(), TiffError> {
     let (w, h, opts) = color_render_options(size);
-    let dpi = (page.dpi() as f32 * scale).round() as u32;
 
     if opts.can_stream(page) {
         write_color_page_streaming(encoder, page, &opts, w, h, dpi)
@@ -1295,25 +1303,58 @@ mod tests {
         );
     }
 
-    /// Color export at 0.5 scale produces a smaller file than at 1.0 scale.
+    /// The size and the resolution tag of the first page of a TIFF.
+    fn first_page_geometry(tiff: &[u8]) -> ((u32, u32), (u32, u32)) {
+        let mut decoder = tiff::decoder::Decoder::new(Cursor::new(tiff)).unwrap();
+        let size = decoder.dimensions().unwrap();
+        let resolution = match decoder.get_tag(tiff::tags::Tag::XResolution).unwrap() {
+            tiff::decoder::ifd::Value::Rational(n, d) => (n, d),
+            other => panic!("unexpected resolution tag {other:?}"),
+        };
+        (size, resolution)
+    }
+
+    /// A color export at half the page's resolution has about half the pixels
+    /// on each side and a resolution tag of half the page's.
     #[test]
-    fn scale_factor_reduces_file_size() {
+    fn half_the_pages_dpi_gives_half_the_pixels() {
         let doc = load_doc("chicken.djvu");
+        let native_dpi = u32::from(doc.page(0).unwrap().dpi());
+        let (page_w, page_h) = {
+            let page = doc.page(0).unwrap();
+            (page.width() as i64, page.height() as i64)
+        };
+
         let full = djvu_to_tiff(&doc, &TiffOptions::default()).unwrap();
-        let half = djvu_to_tiff(
-            &doc,
-            &TiffOptions {
-                scale: 0.5,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let half = djvu_to_tiff(&doc, &TiffOptions::default().with_dpi(native_dpi / 2)).unwrap();
+
+        let ((full_w, full_h), (full_dpi, _)) = first_page_geometry(&full);
+        assert_eq!((full_w as i64, full_h as i64), (page_w, page_h));
+        assert_eq!(full_dpi, native_dpi);
+        let ((half_w, half_h), (half_dpi, _)) = first_page_geometry(&half);
         assert!(
-            half.len() < full.len(),
-            "half-scale TIFF must be smaller: half={} full={}",
-            half.len(),
-            full.len()
+            (half_w as i64 * 2 - page_w).abs() <= 2,
+            "{half_w} x {half_h}"
         );
+        assert!(
+            (half_h as i64 * 2 - page_h).abs() <= 2,
+            "{half_w} x {half_h}"
+        );
+        assert_eq!(half_dpi, native_dpi / 2);
+        assert!(half.len() < full.len());
+    }
+
+    /// A color export asks for more than the page holds and still gets the
+    /// page's own pixels: the writer never upscales.
+    #[test]
+    fn a_dpi_above_the_pages_own_does_not_upscale() {
+        let doc = load_doc("chicken.djvu");
+        let native_dpi = u32::from(doc.page(0).unwrap().dpi());
+
+        let full = djvu_to_tiff(&doc, &TiffOptions::default()).unwrap();
+        let above = djvu_to_tiff(&doc, &TiffOptions::default().with_dpi(native_dpi * 2)).unwrap();
+
+        assert_eq!(above, full);
     }
 
     /// Round-trip: exported TIFF can be re-decoded by the `tiff` crate.
@@ -1500,12 +1541,12 @@ mod tests {
         );
     }
 
-    /// `TiffOptions::default()` selects color mode at 1.0 scale.
+    /// `TiffOptions::default()` selects color mode at the file's resolution.
     #[test]
     fn tiff_options_default() {
         let opts = TiffOptions::default();
         assert_eq!(opts.mode, TiffMode::Color);
-        assert!((opts.scale - 1.0).abs() < 1e-6);
+        assert_eq!(opts.dpi, 0);
     }
 
     /// `From<tiff::TiffError> for TiffError`: an encoder I/O failure is a sink
@@ -1766,7 +1807,7 @@ mod tests {
     fn selection_options(mode: TiffMode, compression: TiffBilevelCompression) -> TiffOptions {
         TiffOptions::default()
             .with_mode(mode)
-            .with_scale(0.1)
+            .with_dpi(30)
             .with_bilevel_compression(compression)
     }
 

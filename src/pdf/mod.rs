@@ -11,11 +11,11 @@
 //!
 //! ```no_run
 //! use djvu_rs::djvu_document::DjVuDocument;
-//! use djvu_rs::pdf::djvu_to_pdf;
+//! use djvu_rs::pdf::{PdfOptions, djvu_to_pdf};
 //!
 //! let data = std::fs::read("input.djvu").unwrap();
 //! let doc = DjVuDocument::parse(&data).unwrap();
-//! let pdf_bytes = djvu_to_pdf(&doc).unwrap();
+//! let pdf_bytes = djvu_to_pdf(&doc, &PdfOptions::default()).unwrap();
 //! std::fs::write("output.pdf", pdf_bytes).unwrap();
 //! ```
 
@@ -60,7 +60,7 @@ pub enum PdfError {
     /// Render error.
     #[error("render error: {0}")]
     Render(#[from] djvu_render::RenderError),
-    /// I/O error writing to the output sink (`djvu_to_pdf_to_writer`).
+    /// I/O error writing to the output sink (`djvu_to_pdf_writer`).
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     /// Export was cancelled by its observer.
@@ -68,8 +68,6 @@ pub enum PdfError {
     Cancelled,
 }
 
-/// Convert a DjVu document to PDF bytes.
-///
 /// Options for DjVu → PDF conversion.
 ///
 /// Use `PdfOptions::default()` for sensible defaults:
@@ -90,11 +88,18 @@ pub struct PdfOptions {
     ///
     /// Controls the pixel dimensions of embedded images. Lower values produce
     /// smaller files and faster exports; higher values preserve more detail.
+    /// The writer never upscales: a value above the page's own resolution
+    /// gives the page's own resolution.
     ///
     /// - `150` — screen quality (default); ~16× fewer pixels than native 600 DPI
-    /// - `300` — print quality
-    /// - `0` — use native page DPI (maximum quality, slowest)
-    pub output_dpi: u32,
+    /// - `300` — print quality (a page stored at 300 DPI or less keeps its own
+    ///   resolution)
+    /// - `0` — the resolution stored in the file (maximum quality, slowest)
+    ///
+    /// A bilevel page keeps its mask at the file's resolution whatever this
+    /// value says: resampling a 1-bit mask damages text. The value acts on
+    /// the colour background only.
+    pub dpi: u32,
 
     /// Opt-in per-page adaptive raster encoding (default `false`).
     ///
@@ -133,7 +138,7 @@ pub struct PdfOptions {
     /// Opt-in true-MRC layering (default `false`).
     ///
     /// The default mixed-page path embeds `/Im0` as the **composited** render
-    /// (background WITH text) at `output_dpi`, then repaints the text via the
+    /// (background WITH text) at `dpi`, then repaints the text via the
     /// stencils anyway — the raster layer wastes bits on high-frequency glyph
     /// edges (JPEG ringing halos) and is stored upsampled relative to the
     /// background's native BG44 resolution. With `mrc: true`, pages whose
@@ -164,10 +169,10 @@ impl PdfOptions {
         self
     }
 
-    /// Sets [`output_dpi`](Self::output_dpi).
+    /// Sets [`dpi`](Self::dpi).
     #[must_use]
-    pub fn with_output_dpi(mut self, output_dpi: u32) -> Self {
-        self.output_dpi = output_dpi;
+    pub fn with_dpi(mut self, dpi: u32) -> Self {
+        self.dpi = dpi;
         self
     }
 
@@ -204,7 +209,7 @@ impl Default for PdfOptions {
     fn default() -> Self {
         PdfOptions {
             jpeg_quality: Some(80),
-            output_dpi: 150,
+            dpi: 150,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -218,7 +223,7 @@ impl PdfOptions {
     pub fn archival() -> Self {
         PdfOptions {
             jpeg_quality: Some(90),
-            output_dpi: 0,
+            dpi: 0,
             adaptive_raster: false,
             ccitt_g4: false,
             mrc: false,
@@ -227,15 +232,24 @@ impl PdfOptions {
     }
 }
 
-/// Convert a DjVu document to PDF bytes using custom options.
+/// Convert a DjVu document to PDF bytes.
 ///
-/// See [`PdfOptions`] for available settings.
-pub fn djvu_to_pdf_with_options(
-    doc: &DjVuDocument,
-    opts: &PdfOptions,
-) -> Result<Vec<u8>, PdfError> {
+/// This produces a PDF 1.4 file with:
+/// - Rasterized page images (IW44 background + JB2 mask composite)
+/// - Invisible text layer for search and selection
+/// - Bookmarks (PDF outline) from NAVM
+/// - Hyperlink annotations from ANTz
+///
+/// [`PdfOptions::default`] gives DCTDecode (JPEG at quality 80) background
+/// images at 150 DPI. Set `jpeg_quality` to `None` for lossless output. See
+/// [`PdfOptions`] for all settings.
+///
+/// # Errors
+///
+/// Returns `PdfError` if page rendering or text layer parsing fails.
+pub fn djvu_to_pdf(doc: &DjVuDocument, opts: &PdfOptions) -> Result<Vec<u8>, PdfError> {
     let mut buf = Vec::new();
-    djvu_to_pdf_to_writer(doc, opts, &mut buf)?;
+    djvu_to_pdf_writer(doc, opts, &mut buf)?;
     Ok(buf)
 }
 
@@ -244,8 +258,8 @@ pub fn djvu_to_pdf_with_options(
 /// Object bodies are written as they are produced and dropped immediately, so
 /// peak memory stays O(1 page) plus the xref bookkeeping instead of holding
 /// every object body *and* a second full serialization buffer. Output bytes
-/// are identical to [`djvu_to_pdf_with_options`] (which now wraps this with a
-/// `Vec` sink). Wrap `sink` in a [`std::io::BufWriter`] for file output.
+/// are identical to [`djvu_to_pdf`] (which wraps this with a `Vec` sink). Wrap
+/// `sink` in a [`std::io::BufWriter`] for file output.
 ///
 /// # Errors
 ///
@@ -255,13 +269,13 @@ pub fn djvu_to_pdf_with_options(
 /// written. On error the sink may contain a partial PDF; the library does
 /// not clean it up or provide atomic replacement (that policy belongs to the
 /// CLI/application layer).
-pub fn djvu_to_pdf_to_writer<W: std::io::Write>(
+pub fn djvu_to_pdf_writer<W: std::io::Write>(
     doc: &DjVuDocument,
     opts: &PdfOptions,
     sink: W,
 ) -> Result<(), PdfError> {
     let mut observer = NoOpObserver;
-    djvu_to_pdf_to_writer_with_observer(doc, opts, sink, &mut observer)
+    djvu_to_pdf_writer_with_observer(doc, opts, sink, &mut observer)
 }
 
 /// Convert a DjVu document to PDF while reporting progress through `observer`.
@@ -280,7 +294,7 @@ pub fn djvu_to_pdf_to_writer<W: std::io::Write>(
 /// error may leave a partial PDF in `sink`; the library does not clean it up or
 /// provide atomic replacement (that policy belongs to the CLI/application
 /// layer).
-pub fn djvu_to_pdf_to_writer_with_observer<W: std::io::Write>(
+pub fn djvu_to_pdf_writer_with_observer<W: std::io::Write>(
     doc: &DjVuDocument,
     opts: &PdfOptions,
     sink: W,
@@ -289,34 +303,13 @@ pub fn djvu_to_pdf_to_writer_with_observer<W: std::io::Write>(
     djvu_to_pdf_impl(doc, opts, sink, observer)
 }
 
-/// This produces a PDF 1.4 file with:
-/// - Rasterized page images (IW44 background + JB2 mask composite)
-/// - Invisible text layer for search and selection
-/// - Bookmarks (PDF outline) from NAVM
-/// - Hyperlink annotations from ANTz
-///
-/// Background images are encoded as DCTDecode (JPEG at quality 80) by default,
-/// producing significantly smaller files than the legacy FlateDecode path.
-/// Use [`djvu_to_pdf_with_options`] with `jpeg_quality: None` for lossless output.
-///
-/// # Errors
-///
-/// Returns `PdfError` if page rendering or text layer parsing fails.
-pub fn djvu_to_pdf(doc: &DjVuDocument) -> Result<Vec<u8>, PdfError> {
-    djvu_to_pdf_with_options(doc, &PdfOptions::default())
-}
-
 fn djvu_to_pdf_impl<W: std::io::Write>(
     doc: &DjVuDocument,
     opts: &PdfOptions,
     sink: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), PdfError> {
-    let job = ExportJob::new(
-        doc,
-        opts.pages.as_deref(),
-        PageSize::DpiNoUpscale(opts.output_dpi),
-    )?;
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::at_dpi(opts.dpi))?;
     // PdfWriter is not Send, so only rendering runs in parallel; objects are
     // emitted in page order.
     job.run(

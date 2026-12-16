@@ -8,8 +8,9 @@
 //!    the caller's selection in the caller's order. [`ExportJob::new`] checks
 //!    the list once, before any writer has touched its output: a selection
 //!    that is empty, or that names a page outside the document, is an error.
-//!  * **At what size.** The job turns the writer's size option into each
-//!    page's [`RenderSize`] through one [`PageSize`] rule.
+//!  * **At what size.** The job turns the writer's `dpi` option into each
+//!    page's [`RenderSize`] through one [`PageSize`] rule. A writer never
+//!    upscales, and `0` means the resolution stored in the file.
 //!  * **How the run ends.** A finished run ends in [`PageSink::finish`]. A
 //!    cancelled run ends in [`PageSink::cancel`] and is always an error. A
 //!    page that fails to build, or a sink that fails to write, ends the run
@@ -35,40 +36,44 @@ use crate::export_common::{PageRun, export_pages};
 use crate::export_control::ExportObserver;
 use crate::render_size::RenderSize;
 
-/// How a writer's size option becomes the render size of one page.
+/// How a writer's `dpi` option becomes the render size of one page.
 ///
-/// Three rules exist because the four writers grew three size options. Each
-/// variant keeps one writer's rule exactly as it shipped.
+/// One rule serves all four writers, so they cannot drift apart:
 ///
-/// `#[allow(dead_code)]`: each variant is used only by its feature-gated
-/// writers.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum PageSize {
-    /// A target DPI that never upscales (the PDF writer). `0`, or a value at
-    /// or above the page's own DPI, keeps the page's own pixels.
-    DpiNoUpscale(u32),
-    /// A target DPI, taken as given (the EPUB and CBZ writers).
-    Dpi(u32),
-    /// A factor of the page's own size (the TIFF writer); `1.0` keeps the
-    /// page's own pixels.
-    Scale(f32),
+///  * `0` means the resolution stored in the file.
+///  * A value at or above the page's own resolution also means the page's own
+///    resolution. A writer never upscales.
+///  * A value below the page's resolution is that resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PageSize {
+    dpi: u32,
 }
 
 impl PageSize {
+    /// The rule for a writer's `dpi` option.
+    pub(crate) fn at_dpi(dpi: u32) -> Self {
+        Self { dpi }
+    }
+
+    /// The resolution `page` is rendered at, in dots per inch.
+    ///
+    /// The page's own resolution, unless the option asks for less.
+    pub(crate) fn page_dpi(self, page: &DjVuPage) -> u32 {
+        let native = u32::from(page.dpi());
+        if self.dpi == 0 || self.dpi >= native.max(1) {
+            native
+        } else {
+            self.dpi
+        }
+    }
+
     /// The render size of `page` under this rule.
     pub(crate) fn resolve(self, page: &DjVuPage) -> RenderSize {
-        match self {
-            PageSize::DpiNoUpscale(dpi) => {
-                let native_dpi = page.dpi().max(1) as f32;
-                if dpi == 0 || dpi as f32 >= native_dpi {
-                    RenderSize::at_scale(page, 1.0)
-                } else {
-                    RenderSize::at_dpi(page, dpi as f32)
-                }
-            }
-            PageSize::Dpi(dpi) => RenderSize::at_dpi(page, dpi as f32),
-            PageSize::Scale(scale) => RenderSize::at_scale(page, scale),
+        let dpi = self.page_dpi(page);
+        if dpi == u32::from(page.dpi()) {
+            RenderSize::at_scale(page, 1.0)
+        } else {
+            RenderSize::at_dpi(page, dpi as f32)
         }
     }
 }
@@ -87,6 +92,10 @@ pub(crate) struct JobPage {
     /// The page's render size under the job's [`PageSize`] rule.
     #[allow(dead_code)] // the bilevel TIFF paths do not read it
     pub(crate) size: RenderSize,
+    /// The resolution of that render, in dots per inch: the value a writer
+    /// stores as the page's resolution.
+    #[allow(dead_code)] // read only by the color TIFF writer
+    pub(crate) dpi: u32,
 }
 
 /// The serial half of a format writer: it takes built pages in order and
@@ -202,11 +211,13 @@ impl<'d> ExportJob<'d> {
                 let index = self.pages[position];
                 let page = self.doc.page(index)?.clone();
                 let size = self.size.resolve(&page);
+                let dpi = self.size.page_dpi(&page);
                 build(JobPage {
                     index,
                     position,
                     page,
                     size,
+                    dpi,
                 })
             },
             |position, built| sink.write_page(position, built),
@@ -311,7 +322,7 @@ mod tests {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
         let count = doc.page_count();
         assert!(count > 3);
-        let job = ExportJob::new(&doc, None, PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, None, PageSize::at_dpi(0)).unwrap();
         assert_eq!(job.page_count(), count);
 
         let mut observer = RecordingObserver::default();
@@ -328,7 +339,7 @@ mod tests {
     #[test]
     fn a_selection_keeps_its_order_and_its_repeats() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, Some(&[3, 0, 0, 2]), PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, Some(&[3, 0, 0, 2]), PageSize::at_dpi(0)).unwrap();
         assert_eq!(job.page_count(), 4);
 
         let mut observer = RecordingObserver::default();
@@ -341,7 +352,7 @@ mod tests {
     }
 
     fn job_error(doc: &DjVuDocument, selection: &[usize]) -> DocError {
-        match ExportJob::new(doc, Some(selection), PageSize::Scale(1.0)) {
+        match ExportJob::new(doc, Some(selection), PageSize::at_dpi(0)) {
             Ok(_) => panic!("selection {selection:?} must be refused"),
             Err(error) => error,
         }
@@ -362,7 +373,7 @@ mod tests {
             DocError::PageOutOfRange { .. }
         ));
         // The last page itself is fine.
-        assert!(ExportJob::new(&doc, Some(&[count - 1]), PageSize::Scale(1.0)).is_ok());
+        assert!(ExportJob::new(&doc, Some(&[count - 1]), PageSize::at_dpi(0)).is_ok());
     }
 
     #[test]
@@ -374,7 +385,7 @@ mod tests {
     #[test]
     fn a_cancelled_run_ends_in_cancel_with_the_pages_written_so_far() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, None, PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, None, PageSize::at_dpi(0)).unwrap();
         let mut observer = RecordingObserver {
             cancel_after: Some(2),
             ..RecordingObserver::default()
@@ -391,7 +402,7 @@ mod tests {
     #[test]
     fn a_run_cancelled_before_the_first_page_calls_cancel_with_no_page_written() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, Some(&[2, 0]), PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, Some(&[2, 0]), PageSize::at_dpi(0)).unwrap();
         let mut observer = RecordingObserver {
             cancel_after: Some(0),
             ..RecordingObserver::default()
@@ -417,7 +428,7 @@ mod tests {
     #[test]
     fn a_selection_cancelled_midway_keeps_the_pages_written_in_selection_order() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, Some(&[3, 0, 0, 2]), PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, Some(&[3, 0, 0, 2]), PageSize::at_dpi(0)).unwrap();
         let mut observer = RecordingObserver {
             cancel_after: Some(2),
             ..RecordingObserver::default()
@@ -434,7 +445,7 @@ mod tests {
     #[test]
     fn each_page_knows_its_place_in_the_output_and_its_document_index() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, Some(&[3, 0, 0]), PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, Some(&[3, 0, 0]), PageSize::at_dpi(0)).unwrap();
         let seen = std::sync::Mutex::new(Vec::new());
 
         job.run(
@@ -455,7 +466,7 @@ mod tests {
     #[test]
     fn a_build_error_ends_the_run_without_finish_or_cancel() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, Some(&[0, 1, 2]), PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, Some(&[0, 1, 2]), PageSize::at_dpi(0)).unwrap();
 
         let error = job
             .run(
@@ -478,7 +489,7 @@ mod tests {
     #[test]
     fn a_dry_run_reports_no_progress_and_honours_cancellation() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
-        let job = ExportJob::new(&doc, Some(&[0, 1, 2]), PageSize::Scale(1.0)).unwrap();
+        let job = ExportJob::new(&doc, Some(&[0, 1, 2]), PageSize::at_dpi(0)).unwrap();
 
         let mut observer = RecordingObserver::default();
         let written = job
@@ -498,56 +509,67 @@ mod tests {
     }
 
     #[test]
-    fn each_page_gets_its_size_from_the_jobs_rule() {
+    fn each_page_gets_its_size_and_dpi_from_the_jobs_rule() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
         let page = doc.page(0).unwrap();
-        let rule = PageSize::Dpi(72);
+        let rule = PageSize::at_dpi(72);
         let job = ExportJob::new(&doc, Some(&[0]), rule).unwrap();
 
-        let sizes = std::sync::Mutex::new(Vec::new());
+        let seen = std::sync::Mutex::new(Vec::new());
         job.run(
             &mut RecordingObserver::default(),
             |built| {
-                sizes.lock().unwrap().push(built.size);
+                seen.lock().unwrap().push((built.size, built.dpi));
                 Ok(built.index)
             },
             FakeSink::default(),
         )
         .unwrap();
 
-        assert_eq!(sizes.into_inner().unwrap(), [rule.resolve(page)]);
+        assert_eq!(seen.into_inner().unwrap(), [(rule.resolve(page), 72)]);
     }
 
     #[test]
-    fn the_no_upscale_rule_keeps_native_pixels_at_zero_and_above_native() {
+    fn zero_dpi_means_the_resolution_stored_in_the_file() {
+        let doc = load_doc("DjVu3Spec_bundled.djvu");
+        let page = doc.page(0).unwrap();
+        let rule = PageSize::at_dpi(0);
+
+        assert_eq!(rule.page_dpi(page), u32::from(page.dpi()));
+        assert_eq!(rule.resolve(page), RenderSize::at_scale(page, 1.0));
+    }
+
+    #[test]
+    fn a_dpi_above_the_pages_own_gives_the_pages_own_resolution() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
         let page = doc.page(0).unwrap();
         let native = RenderSize::at_scale(page, 1.0);
-        let native_dpi = page.dpi() as u32;
+        let native_dpi = u32::from(page.dpi());
         assert!(native_dpi > 72);
 
-        assert_eq!(PageSize::DpiNoUpscale(0).resolve(page), native);
-        assert_eq!(PageSize::DpiNoUpscale(native_dpi).resolve(page), native);
-        assert_eq!(PageSize::DpiNoUpscale(native_dpi * 2).resolve(page), native);
-        assert_eq!(
-            PageSize::DpiNoUpscale(72).resolve(page),
-            RenderSize::at_dpi(page, 72.0)
-        );
+        for dpi in [native_dpi, native_dpi + 1, native_dpi * 2, u32::MAX] {
+            let rule = PageSize::at_dpi(dpi);
+            assert_eq!(rule.page_dpi(page), native_dpi, "dpi {dpi}");
+            assert_eq!(rule.resolve(page), native, "dpi {dpi}");
+        }
     }
 
     #[test]
-    fn the_dpi_and_scale_rules_take_the_value_as_given() {
+    fn a_dpi_below_the_pages_own_is_that_dpi() {
         let doc = load_doc("DjVu3Spec_bundled.djvu");
         let page = doc.page(0).unwrap();
-        let native_dpi = page.dpi() as f32;
+        let native_dpi = u32::from(page.dpi());
+        assert!(native_dpi > 72);
 
-        assert_eq!(
-            PageSize::Dpi(native_dpi as u32 * 2).resolve(page),
-            RenderSize::at_dpi(page, native_dpi * 2.0)
-        );
-        assert_eq!(
-            PageSize::Scale(0.37).resolve(page),
-            RenderSize::at_scale(page, 0.37)
-        );
+        for dpi in [1, 72, native_dpi / 2, native_dpi - 1] {
+            let rule = PageSize::at_dpi(dpi);
+            assert_eq!(rule.page_dpi(page), dpi);
+            assert_eq!(rule.resolve(page), RenderSize::at_dpi(page, dpi as f32));
+        }
+        // Half the resolution gives about half the pixels.
+        let half = PageSize::at_dpi(native_dpi / 2).resolve(page);
+        let (width, height) = (page.width() as i64, page.height() as i64);
+        assert!((half.native.0 as i64 * 2 - width).abs() <= 2);
+        assert!((half.native.1 as i64 * 2 - height).abs() <= 2);
     }
 }

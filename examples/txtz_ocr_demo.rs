@@ -36,7 +36,7 @@
 use djvu_rs::djvu_document::DjVuDocument;
 use djvu_rs::djvu_encode::{EncodeQuality, PageEncoder};
 use djvu_rs::ocr::{OcrBackend, OcrError, OcrOptions};
-use djvu_rs::pdf::djvu_to_pdf;
+use djvu_rs::pdf::{PdfOptions, djvu_to_pdf};
 use djvu_rs::text::TextLayer;
 
 #[cfg(feature = "ocr-tesseract")]
@@ -167,7 +167,7 @@ fn main() {
     }
 
     // PDF export sanity: the text layer must actually reach the exporter.
-    let pdf_bytes = djvu_to_pdf(&reencoded).expect("djvu_to_pdf");
+    let pdf_bytes = djvu_to_pdf(&reencoded, &PdfOptions::default()).expect("djvu_to_pdf");
     let has_font = pdf_bytes.windows(5).any(|w| w == b"/Font");
     println!(
         "PDF export: {} bytes, /Font resource present = {}",

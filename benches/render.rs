@@ -780,7 +780,10 @@ fn bench_pdf_export(c: &mut Criterion) {
 
         c.bench_function("pdf_export_sequential", |b| {
             b.iter(|| {
-                let _ = djvu_rs::pdf::djvu_to_pdf(black_box(&doc));
+                let _ = djvu_rs::pdf::djvu_to_pdf(
+                    black_box(&doc),
+                    &djvu_rs::pdf::PdfOptions::default(),
+                );
             });
         });
 
@@ -792,7 +795,10 @@ fn bench_pdf_export(c: &mut Criterion) {
         #[cfg(feature = "parallel")]
         c.bench_function("pdf_export_parallel", |b| {
             b.iter(|| {
-                let _ = djvu_rs::pdf::djvu_to_pdf(black_box(&doc));
+                let _ = djvu_rs::pdf::djvu_to_pdf(
+                    black_box(&doc),
+                    &djvu_rs::pdf::PdfOptions::default(),
+                );
             });
         });
     }
@@ -912,14 +918,14 @@ fn bench_pdf_export_flatdecode(c: &mut Criterion) {
         let opts = djvu_rs::pdf::PdfOptions::default()
             .with_mrc(false)
             .with_jpeg_quality(None)
-            .with_output_dpi(150)
+            .with_dpi(150)
             .with_adaptive_raster(false)
             .with_ccitt_g4(false);
         let mut group = c.benchmark_group("export");
         group.sample_size(10);
         group.bench_function("pdf_flatdecode", |b| {
             b.iter(|| {
-                let _ = djvu_rs::pdf::djvu_to_pdf_with_options(black_box(&doc), black_box(&opts));
+                let _ = djvu_rs::pdf::djvu_to_pdf(black_box(&doc), black_box(&opts));
             });
         });
         group.finish();
