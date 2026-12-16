@@ -38,9 +38,10 @@ use crate::{
     bitmap::Bitmap,
     djvu_document::{DjVuDocument, DjVuPage, DocError},
     djvu_render::{self, RenderError, RenderOptions},
-    export_common::{PageRun, export_pages},
     export_control::{ExportObserver, NoOpObserver},
+    export_job::{ExportJob, PageSink, PageSize},
     info::Rotation,
+    render_size::RenderSize,
 };
 
 // ---- Error ------------------------------------------------------------------
@@ -262,8 +263,9 @@ pub fn djvu_to_tiff_writer_with_observer<W: Write + Seek>(
     writer: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), TiffError> {
+    let job = ExportJob::new(doc, None, PageSize::Scale(opts.scale));
     if opts.mode == TiffMode::Bilevel && opts.bilevel_compression == TiffBilevelCompression::G4 {
-        return write_bilevel_g4_tiff(doc, writer, observer);
+        return write_bilevel_g4_tiff(&job, writer, observer);
     }
     // `tiff` 0.11 sets compression per encoder, not per image. The mode is per
     // document, so every page of one file takes the same choice: colour pages
@@ -272,8 +274,7 @@ pub fn djvu_to_tiff_writer_with_observer<W: Write + Seek>(
         TiffMode::Color => Compression::Uncompressed,
         TiffMode::Bilevel => Compression::Deflate(DeflateLevel::default()),
     };
-    let mut encoder = TiffEncoder::new(writer)?.with_compression(compression);
-    let indices: Vec<usize> = (0..doc.page_count()).collect();
+    let encoder = TiffEncoder::new(writer)?.with_compression(compression);
 
     // Building a page's pixel buffer (color: render → RGB; bilevel: mask →
     // Gray8) is independent and CPU-heavy per page; only appending IFDs to the
@@ -281,29 +282,70 @@ pub fn djvu_to_tiff_writer_with_observer<W: Write + Seek>(
     // build in bounded batches and are written in index order. Output is byte-
     // identical: the materialised RGB matches the streaming path (asserted by
     // `streamed_color_tiff_matches_render_pixmap*`), and the encoder produces the
-    // same IFDs from the same pixels. Without the feature, each page streams
-    // its rows straight into the encoder instead (O(1 row) pixel memory).
-    // #629: every page builds on a cold clone — decode caches drop with it.
-    #[cfg(feature = "parallel")]
-    let run = export_pages(
-        &indices,
+    // same IFDs from the same pixels. Without the feature, the build step hands
+    // the page through and the sink streams its rows straight into the encoder
+    // instead (O(1 row) pixel memory).
+    job.run(
         observer,
-        |i| build_page_image(&doc.page(i)?.clone(), opts),
-        |_, img| write_page_image(&mut encoder, &img),
-    )?;
-    #[cfg(not(feature = "parallel"))]
-    let run = export_pages(
-        &indices,
-        observer,
-        |i| Ok(doc.page(i)?.clone()),
-        |_, page| match opts.mode {
-            TiffMode::Color => write_color_page(&mut encoder, &page, opts.scale),
-            TiffMode::Bilevel => write_bilevel_page(&mut encoder, &page),
+        |page| {
+            #[cfg(feature = "parallel")]
+            {
+                build_page_image(&page.page, page.size, opts)
+            }
+            #[cfg(not(feature = "parallel"))]
+            {
+                Ok(page)
+            }
         },
-    )?;
-    match run {
-        PageRun::Finished => Ok(()),
-        PageRun::Cancelled => Err(TiffError::Cancelled),
+        TiffSink { encoder, opts },
+    )
+}
+
+/// What the build step hands to [`TiffSink`]: the page's pixels with the
+/// `parallel` feature, the page itself without it.
+#[cfg(feature = "parallel")]
+type BuiltPage = PageImage;
+#[cfg(not(feature = "parallel"))]
+type BuiltPage = crate::export_job::JobPage;
+
+/// The serial half of the colour and Deflate-bilevel TIFF writer: one IFD per
+/// page. The `tiff` encoder closes the IFD chain after every page, so the
+/// file needs no closing step.
+struct TiffSink<'a, W: Write + Seek> {
+    encoder: TiffEncoder<W>,
+    /// Read by the streaming path only: a built [`PageImage`] already has
+    /// the mode and the scale applied.
+    #[cfg_attr(feature = "parallel", allow(dead_code))]
+    opts: &'a TiffOptions,
+}
+
+impl<W: Write + Seek> PageSink for TiffSink<'_, W> {
+    type Page = BuiltPage;
+    type Output = ();
+    type Error = TiffError;
+
+    fn write_page(&mut self, _position: usize, page: BuiltPage) -> Result<(), TiffError> {
+        #[cfg(feature = "parallel")]
+        {
+            write_page_image(&mut self.encoder, &page)
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            match self.opts.mode {
+                TiffMode::Color => {
+                    write_color_page(&mut self.encoder, &page.page, page.size, self.opts.scale)
+                }
+                TiffMode::Bilevel => write_bilevel_page(&mut self.encoder, &page.page),
+            }
+        }
+    }
+
+    fn finish(self) -> Result<(), TiffError> {
+        Ok(())
+    }
+
+    fn cancel(self) -> TiffError {
+        TiffError::Cancelled
     }
 }
 
@@ -329,10 +371,14 @@ enum PageImageData {
 /// Produce one page's pixel buffer without touching the encoder. Mirrors the
 /// sequential per-mode dispatch so the resulting IFD is byte-identical.
 #[cfg(feature = "parallel")]
-fn build_page_image(page: &DjVuPage, opts: &TiffOptions) -> Result<PageImage, TiffError> {
+fn build_page_image(
+    page: &DjVuPage,
+    size: RenderSize,
+    opts: &TiffOptions,
+) -> Result<PageImage, TiffError> {
     match opts.mode {
         TiffMode::Color => {
-            let (w, h, ropts) = color_render_options(page, opts.scale);
+            let (w, h, ropts) = color_render_options(size);
             let dpi = (page.dpi() as f32 * opts.scale).round() as u32;
             // Materialise the same RGB the sequential path writes: collect the
             // streamed rows when streamable (byte-identical to the strip path),
@@ -395,9 +441,10 @@ fn write_page_image<W: Write + Seek>(
 fn write_color_page<W: Write + Seek>(
     encoder: &mut TiffEncoder<W>,
     page: &DjVuPage,
+    size: RenderSize,
     scale: f32,
 ) -> Result<(), TiffError> {
-    let (w, h, opts) = color_render_options(page, scale);
+    let (w, h, opts) = color_render_options(size);
     let dpi = (page.dpi() as f32 * scale).round() as u32;
 
     if opts.can_stream(page) {
@@ -407,12 +454,11 @@ fn write_color_page<W: Write + Seek>(
     }
 }
 
-/// The encoder size and render options for `page` at `scale`. The size is
-/// the display size: the pixmap comes out after the page's INFO rotation.
-/// Only the size is set in the options; the pipeline derives the decode scale
-/// from it.
-fn color_render_options(page: &DjVuPage, scale: f32) -> (u32, u32, RenderOptions) {
-    let size = crate::render_size::RenderSize::at_scale(page, scale);
+/// The encoder size and render options for a page at `size`. The encoder
+/// size is the display size: the pixmap comes out after the page's INFO
+/// rotation. Only the size is set in the options; the pipeline derives the
+/// decode scale from it.
+fn color_render_options(size: RenderSize) -> (u32, u32, RenderOptions) {
     let (w, h) = size.display;
     (w, h, size.options())
 }
@@ -540,17 +586,17 @@ struct G4PageLayout {
     ifd_offset: u32,
 }
 
+/// Tags in each G4 IFD.
+const G4_NTAGS: u16 = 11;
+/// Bytes of one G4 IFD: entry count + entries + next-IFD pointer.
+const G4_IFD_SIZE: u32 = 2 + G4_NTAGS as u32 * 12 + 4;
+
 /// Render the page's bilevel mask and encode it as a G4 strip.
 ///
 /// The returned metadata is sufficient to plan the TIFF layout. Callers doing
 /// size discovery must drop the payload and retain only the metadata.
-fn encode_bilevel_g4_page(
-    doc: &DjVuDocument,
-    page_index: usize,
-) -> Result<(G4PagePlan, Vec<u8>), TiffError> {
-    // #629: cold clone — the mask decode cache drops with the page.
-    let page = doc.page(page_index)?.clone();
-    let mask = display_mask(&page)?;
+fn encode_bilevel_g4_page(page: &DjVuPage) -> Result<(G4PagePlan, Vec<u8>), TiffError> {
+    let mask = display_mask(page)?;
     let encoded = crate::smmr::encode_g4(&mask);
     let plan = G4PagePlan {
         width: mask.width,
@@ -561,46 +607,36 @@ fn encode_bilevel_g4_page(
     Ok((plan, encoded))
 }
 
-/// Observer for the G4 sizing pass: forwards cancellation, reports no
-/// progress (the pass writes nothing).
-struct SizingPass<'a>(&'a mut dyn ExportObserver);
-
-impl ExportObserver for SizingPass<'_> {
-    fn cancelled(&self) -> bool {
-        self.0.cancelled()
-    }
+/// One 12-byte IFD entry.
+fn ifd_entry(tag: u16, typ: u16, count: u32, value: u32) -> [u8; 12] {
+    let mut e = [0u8; 12];
+    e[0..2].copy_from_slice(&tag.to_le_bytes());
+    e[2..4].copy_from_slice(&typ.to_le_bytes());
+    e[4..8].copy_from_slice(&count.to_le_bytes());
+    e[8..12].copy_from_slice(&value.to_le_bytes());
+    e
 }
 
 fn write_bilevel_g4_tiff<W: Write + Seek>(
-    doc: &DjVuDocument,
+    job: &ExportJob<'_>,
     mut w: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), TiffError> {
-    let indices: Vec<usize> = (0..doc.page_count()).collect();
-
     // Pass 1: discover the exact G4 strip sizes needed to resolve the complete
     // IFD chain. The encoded payload is dropped as each page is built, leaving
     // only small per-page metadata records in memory. The pass writes nothing,
     // so it polls cancellation but reports no progress.
-    let mut plans = Vec::with_capacity(indices.len());
-    let run = export_pages(
-        &indices,
-        &mut SizingPass(&mut *observer),
-        |i| encode_bilevel_g4_page(doc, i).map(|(plan, _)| plan),
-        |_, plan| {
-            plans.push(plan);
-            Ok(())
+    let plans = job.dry_run(
+        observer,
+        |page| encode_bilevel_g4_page(&page.page).map(|(plan, _)| plan),
+        G4SizingSink {
+            plans: Vec::with_capacity(job.page_count()),
         },
     )?;
-    if run == PageRun::Cancelled {
-        return Err(TiffError::Cancelled);
-    }
 
     let io = TiffError::Io;
 
     // Layout: header (8) → per page [strip data, then 8-byte-aligned IFD].
-    const NTAGS: u16 = 11;
-    let ifd_size = 2 + NTAGS as u32 * 12 + 4; // count + entries + next-IFD ptr
     let mut offset: u32 = 8;
     let mut layout = Vec::with_capacity(plans.len());
     for plan in &plans {
@@ -613,7 +649,7 @@ fn write_bilevel_g4_tiff<W: Write + Seek>(
             rational_offset,
             ifd_offset,
         });
-        offset = ifd_offset + ifd_size;
+        offset = ifd_offset + G4_IFD_SIZE;
     }
 
     // Header: little-endian, magic 42, first IFD offset.
@@ -621,82 +657,132 @@ fn write_bilevel_g4_tiff<W: Write + Seek>(
     w.write_all(&layout[0].ifd_offset.to_le_bytes())
         .map_err(io)?;
 
-    let entry = |tag: u16, typ: u16, count: u32, value: u32| -> [u8; 12] {
-        let mut e = [0u8; 12];
-        e[0..2].copy_from_slice(&tag.to_le_bytes());
-        e[2..4].copy_from_slice(&typ.to_le_bytes());
-        e[4..8].copy_from_slice(&count.to_le_bytes());
-        e[8..12].copy_from_slice(&value.to_le_bytes());
-        e
-    };
-
     // Pass 2: re-encode and emit one page at a time. We use pass-1 metadata
     // for the IFD so the output layout remains byte-for-byte unchanged.
-    let mut pos: u32 = 8;
-    let run = export_pages(
-        &indices,
+    job.run(
         observer,
-        |i| encode_bilevel_g4_page(doc, i),
-        |idx, (emitted_plan, encoded)| {
-            let (plan, page_layout) = (&plans[idx], &layout[idx]);
-            debug_assert_eq!(plan.encoded_len, emitted_plan.encoded_len);
-            if plan.encoded_len != emitted_plan.encoded_len {
-                return Err(TiffError::Encode(TiffEncodeError::msg(format!(
-                    "G4 encoded length diverged between sizing and emission passes for page {}",
-                    idx + 1
-                ))));
-            }
-
-            debug_assert_eq!(pos, page_layout.strip_offset);
-            w.write_all(&encoded).map_err(io)?;
-            pos += emitted_plan.encoded_len;
-            while pos < page_layout.rational_offset {
-                w.write_all(&[0]).map_err(io)?;
-                pos += 1;
-            }
-            // X/Y resolution rationals (dpi / 1).
-            for _ in 0..2 {
-                w.write_all(&plan.dpi.to_le_bytes()).map_err(io)?;
-                w.write_all(&1u32.to_le_bytes()).map_err(io)?;
-            }
-            pos += 16;
-            while pos < page_layout.ifd_offset {
-                w.write_all(&[0]).map_err(io)?;
-                pos += 1;
-            }
-
-            w.write_all(&NTAGS.to_le_bytes()).map_err(io)?;
-            // Types: 3 = SHORT, 4 = LONG, 5 = RATIONAL.
-            w.write_all(&entry(256, 4, 1, plan.width)).map_err(io)?; // ImageWidth
-            w.write_all(&entry(257, 4, 1, plan.height)).map_err(io)?; // ImageLength
-            w.write_all(&entry(258, 3, 1, 1)).map_err(io)?; // BitsPerSample
-            w.write_all(&entry(259, 3, 1, 4)).map_err(io)?; // Compression = CCITT G4
-            w.write_all(&entry(262, 3, 1, 0)).map_err(io)?; // Photometric = WhiteIsZero
-            w.write_all(&entry(273, 4, 1, page_layout.strip_offset))
-                .map_err(io)?; // StripOffsets
-            w.write_all(&entry(277, 3, 1, 1)).map_err(io)?; // SamplesPerPixel
-            w.write_all(&entry(278, 4, 1, plan.height)).map_err(io)?; // RowsPerStrip
-            w.write_all(&entry(279, 4, 1, plan.encoded_len))
-                .map_err(io)?; // StripByteCounts
-            w.write_all(&entry(282, 5, 1, page_layout.rational_offset))
-                .map_err(io)?; // XResolution
-            w.write_all(&entry(283, 5, 1, page_layout.rational_offset + 8))
-                .map_err(io)?; // YResolution
-            let next = if idx + 1 < layout.len() {
-                layout[idx + 1].ifd_offset
-            } else {
-                0
-            };
-            w.write_all(&next.to_le_bytes()).map_err(io)?;
-            pos = page_layout.ifd_offset + ifd_size;
-            Ok(())
+        |page| encode_bilevel_g4_page(&page.page),
+        G4EmitSink {
+            w,
+            plans: &plans,
+            layout: &layout,
+            pos: 8,
         },
-    )?;
-    if run == PageRun::Cancelled {
-        return Err(TiffError::Cancelled);
+    )
+}
+
+/// The sink of the G4 sizing pass: it keeps each page's layout metadata and
+/// writes nothing.
+struct G4SizingSink {
+    plans: Vec<G4PagePlan>,
+}
+
+impl PageSink for G4SizingSink {
+    type Page = G4PagePlan;
+    type Output = Vec<G4PagePlan>;
+    type Error = TiffError;
+
+    fn write_page(&mut self, _position: usize, plan: G4PagePlan) -> Result<(), TiffError> {
+        self.plans.push(plan);
+        Ok(())
     }
-    w.flush().map_err(io)?;
-    Ok(())
+
+    fn finish(self) -> Result<Vec<G4PagePlan>, TiffError> {
+        Ok(self.plans)
+    }
+
+    fn cancel(self) -> TiffError {
+        TiffError::Cancelled
+    }
+}
+
+/// The serial half of the G4 writer: each page's strip, resolution rationals
+/// and IFD, at the offsets the sizing pass planned.
+struct G4EmitSink<'a, W: Write> {
+    w: W,
+    plans: &'a [G4PagePlan],
+    layout: &'a [G4PageLayout],
+    /// Bytes written so far.
+    pos: u32,
+}
+
+impl<W: Write> PageSink for G4EmitSink<'_, W> {
+    type Page = (G4PagePlan, Vec<u8>);
+    type Output = ();
+    type Error = TiffError;
+
+    fn write_page(
+        &mut self,
+        idx: usize,
+        (emitted_plan, encoded): (G4PagePlan, Vec<u8>),
+    ) -> Result<(), TiffError> {
+        let io = TiffError::Io;
+        let w = &mut self.w;
+        let (plan, page_layout) = (&self.plans[idx], &self.layout[idx]);
+        debug_assert_eq!(plan.encoded_len, emitted_plan.encoded_len);
+        if plan.encoded_len != emitted_plan.encoded_len {
+            return Err(TiffError::Encode(TiffEncodeError::msg(format!(
+                "G4 encoded length diverged between sizing and emission passes for page {}",
+                idx + 1
+            ))));
+        }
+
+        debug_assert_eq!(self.pos, page_layout.strip_offset);
+        w.write_all(&encoded).map_err(io)?;
+        self.pos += emitted_plan.encoded_len;
+        while self.pos < page_layout.rational_offset {
+            w.write_all(&[0]).map_err(io)?;
+            self.pos += 1;
+        }
+        // X/Y resolution rationals (dpi / 1).
+        for _ in 0..2 {
+            w.write_all(&plan.dpi.to_le_bytes()).map_err(io)?;
+            w.write_all(&1u32.to_le_bytes()).map_err(io)?;
+        }
+        self.pos += 16;
+        while self.pos < page_layout.ifd_offset {
+            w.write_all(&[0]).map_err(io)?;
+            self.pos += 1;
+        }
+
+        w.write_all(&G4_NTAGS.to_le_bytes()).map_err(io)?;
+        // Types: 3 = SHORT, 4 = LONG, 5 = RATIONAL.
+        w.write_all(&ifd_entry(256, 4, 1, plan.width)).map_err(io)?; // ImageWidth
+        w.write_all(&ifd_entry(257, 4, 1, plan.height))
+            .map_err(io)?; // ImageLength
+        w.write_all(&ifd_entry(258, 3, 1, 1)).map_err(io)?; // BitsPerSample
+        w.write_all(&ifd_entry(259, 3, 1, 4)).map_err(io)?; // Compression = CCITT G4
+        w.write_all(&ifd_entry(262, 3, 1, 0)).map_err(io)?; // Photometric = WhiteIsZero
+        w.write_all(&ifd_entry(273, 4, 1, page_layout.strip_offset))
+            .map_err(io)?; // StripOffsets
+        w.write_all(&ifd_entry(277, 3, 1, 1)).map_err(io)?; // SamplesPerPixel
+        w.write_all(&ifd_entry(278, 4, 1, plan.height))
+            .map_err(io)?; // RowsPerStrip
+        w.write_all(&ifd_entry(279, 4, 1, plan.encoded_len))
+            .map_err(io)?; // StripByteCounts
+        w.write_all(&ifd_entry(282, 5, 1, page_layout.rational_offset))
+            .map_err(io)?; // XResolution
+        w.write_all(&ifd_entry(283, 5, 1, page_layout.rational_offset + 8))
+            .map_err(io)?; // YResolution
+        let next = if idx + 1 < self.layout.len() {
+            self.layout[idx + 1].ifd_offset
+        } else {
+            0
+        };
+        w.write_all(&next.to_le_bytes()).map_err(io)?;
+        self.pos = page_layout.ifd_offset + G4_IFD_SIZE;
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<(), TiffError> {
+        self.w.flush().map_err(TiffError::Io)
+    }
+
+    /// The last written IFD still points at the next planned page, so the
+    /// sink does not hold a readable TIFF.
+    fn cancel(self) -> TiffError {
+        TiffError::Cancelled
+    }
 }
 
 /// The page's foreground mask at its display size and orientation
@@ -789,6 +875,7 @@ mod tests {
     use std::cell::Cell;
 
     use crate::djvu_render;
+    use crate::export_test_support::RecordingObserver;
 
     fn assets_path() -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -799,23 +886,6 @@ mod tests {
         let data = std::fs::read(assets_path().join(filename))
             .unwrap_or_else(|_| panic!("{filename} must exist"));
         DjVuDocument::parse(&data).unwrap_or_else(|e| panic!("parse failed: {e}"))
-    }
-
-    #[derive(Default)]
-    struct RecordingObserver {
-        progress: Vec<(usize, usize)>,
-        cancel_after: Option<usize>,
-    }
-
-    impl ExportObserver for RecordingObserver {
-        fn on_progress(&mut self, done: usize, total: usize) {
-            self.progress.push((done, total));
-        }
-
-        fn cancelled(&self) -> bool {
-            self.cancel_after
-                .is_some_and(|after| self.progress.len() >= after)
-        }
     }
 
     /// Cancels on a specific call to `cancelled`, allowing the tests to target
@@ -871,7 +941,7 @@ mod tests {
         let indices: Vec<usize> = crate::export_common::page_indices(doc, None).collect();
         let mut pages = Vec::with_capacity(indices.len());
         for page_index in indices {
-            pages.push(encode_bilevel_g4_page(doc, page_index)?);
+            pages.push(encode_bilevel_g4_page(doc.page(page_index)?)?);
         }
 
         let io = TiffError::Io;
@@ -1034,7 +1104,7 @@ mod tests {
     fn assert_streamed_color_tiff_matches_render_pixmap(filename: &str) {
         let doc = load_doc(filename);
         let page = doc.page(0).unwrap();
-        let (_, _, render_opts) = color_render_options(page, 1.0);
+        let (_, _, render_opts) = color_render_options(RenderSize::at_scale(page, 1.0));
         assert!(
             render_opts.can_stream(page),
             "fixture should use the streaming TIFF color path"

@@ -16,8 +16,10 @@ use zip::write::SimpleFileOptions;
 
 use crate::djvu_document::{DjVuDocument, DjVuPage, DocError};
 use crate::djvu_render::{RenderError, UserRotation, render_pixmap};
-use crate::export_common::{PageRun, ScratchPool, export_pages};
+use crate::export_common::ScratchPool;
 use crate::export_control::{ExportObserver, NoOpObserver, ZipWriteError};
+use crate::export_job::{ExportJob, PageSink, PageSize};
+use crate::render_size::RenderSize;
 
 /// Errors during CBZ conversion.
 #[derive(Debug, thiserror::Error)]
@@ -131,9 +133,7 @@ impl Default for CbzOptions {
 /// Convert a DjVu document to an in-memory CBZ archive.
 pub fn djvu_to_cbz(doc: &DjVuDocument, opts: &CbzOptions) -> Result<Vec<u8>, CbzError> {
     let cursor = std::io::Cursor::new(Vec::new());
-    let mut zip = ZipWriter::new(cursor);
-    write_pages(&mut zip, doc, opts)?;
-    Ok(zip.finish().map_err(zip_error)?.into_inner())
+    Ok(write_cbz(doc, opts, cursor, &mut NoOpObserver)?.into_inner())
 }
 
 /// Convert a DjVu document to a CBZ archive written straight to `sink`.
@@ -180,81 +180,65 @@ pub fn djvu_to_cbz_writer_with_observer<W: Write + Seek>(
     sink: W,
     observer: &mut dyn ExportObserver,
 ) -> Result<(), CbzError> {
-    let mut zip = ZipWriter::new(sink);
-    let written = write_pages_with_observer(&mut zip, doc, opts, observer);
-    if matches!(written, Err(CbzError::Cancelled)) {
-        // Close the archive so the pages written before the cancellation
-        // form a valid ZIP file, as the EPUB writer does.
-        zip.finish().map_err(zip_error)?;
-        return Err(CbzError::Cancelled);
-    }
-    written?;
-    zip.finish().map_err(zip_error)?;
-    Ok(())
+    write_cbz(doc, opts, sink, observer).map(drop)
 }
 
-/// Write every requested page into `zip` as `page_%04d.png` entries.
+/// Run the export job for `opts` into a ZIP over `sink`; a finished run
+/// returns the sink.
 ///
-/// On error, the ZIP sink may contain a partial archive; the library does not
-/// clean it up or provide atomic replacement (that policy belongs to the
-/// CLI/application layer).
-fn write_pages<W: Write + Seek>(
-    zip: &mut ZipWriter<W>,
+/// With the `parallel` feature bounded batches of PNGs are built
+/// concurrently. The ZIP writer is serial, so entries are written in page
+/// order.
+fn write_cbz<W: Write + Seek>(
     doc: &DjVuDocument,
     opts: &CbzOptions,
-) -> Result<(), CbzError> {
-    let mut observer = NoOpObserver;
-    write_pages_with_observer(zip, doc, opts, &mut observer)
-}
-
-/// Write every requested page into `zip` while reporting progress through
-/// `observer`.
-///
-/// With the `parallel` feature, cancellation is polled before each bounded
-/// render batch. Work already scheduled in the current batch may complete
-/// before the cancellation is observed.
-///
-/// On error, the ZIP's inner sink may contain a partial archive; the library
-/// does not clean it up or provide atomic replacement (that policy belongs to
-/// the CLI/application layer).
-fn write_pages_with_observer<W: Write + Seek>(
-    zip: &mut ZipWriter<W>,
-    doc: &DjVuDocument,
-    opts: &CbzOptions,
+    sink: W,
     observer: &mut dyn ExportObserver,
-) -> Result<(), CbzError> {
-    let entry_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    let pages: Vec<usize> = match &opts.pages {
-        Some(indices) => indices.clone(),
-        None => (0..doc.page_count()).collect(),
-    };
-
-    // #629: pages render on cold clones so decode caches drop per page
-    // instead of accumulating O(pages) on the document. The ZIP writer is
-    // serial, so entries are written in page order.
+) -> Result<W, CbzError> {
+    let job = ExportJob::new(doc, opts.pages.as_deref(), PageSize::Dpi(opts.dpi));
     let scratch = ScratchPool::default();
-    let run = export_pages(
-        &pages,
+    job.run(
         observer,
-        |i| scratch.with(|rgb| build_page_png(&doc.page(i)?.clone(), opts, rgb)),
-        |position, png| write_page_png(zip, position + 1, &png, entry_opts),
-    )?;
-    match run {
-        PageRun::Finished => Ok(()),
-        PageRun::Cancelled => Err(CbzError::Cancelled),
-    }
+        |page| scratch.with(|rgb| build_page_png(&page.page, page.size, opts.rotation, rgb)),
+        CbzSink {
+            zip: ZipWriter::new(sink),
+            entry_opts: SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        },
+    )
 }
 
-fn write_page_png<W: Write + Seek>(
-    zip: &mut ZipWriter<W>,
-    number: usize,
-    png: &[u8],
+/// The serial half of the CBZ writer: one `page_%04d.png` entry per page.
+struct CbzSink<W: Write + Seek> {
+    zip: ZipWriter<W>,
     entry_opts: SimpleFileOptions,
-) -> Result<(), CbzError> {
-    zip.start_file(format!("page_{number:04}.png"), entry_opts)
-        .map_err(zip_error)?;
-    zip.write_all(png)?;
-    Ok(())
+}
+
+impl<W: Write + Seek> PageSink for CbzSink<W> {
+    type Page = Vec<u8>;
+    type Output = W;
+    type Error = CbzError;
+
+    fn write_page(&mut self, position: usize, png: Vec<u8>) -> Result<(), CbzError> {
+        let number = position + 1;
+        self.zip
+            .start_file(format!("page_{number:04}.png"), self.entry_opts)
+            .map_err(zip_error)?;
+        self.zip.write_all(&png)?;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<W, CbzError> {
+        self.zip.finish().map_err(zip_error)
+    }
+
+    /// Close the archive so the pages written before the cancellation form a
+    /// valid ZIP file, as the EPUB writer does.
+    fn cancel(self) -> CbzError {
+        match self.zip.finish() {
+            Ok(_) => CbzError::Cancelled,
+            Err(error) => zip_error(error),
+        }
+    }
 }
 
 /// Render one page at the target DPI, apply user rotation, encode to PNG.
@@ -263,15 +247,15 @@ fn write_page_png<W: Write + Seek>(
 /// capacity of an earlier page (#965).
 fn build_page_png(
     page: &DjVuPage,
-    opts: &CbzOptions,
+    size: RenderSize,
+    rotation: UserRotation,
     rgb: &mut Vec<u8>,
 ) -> Result<Vec<u8>, CbzError> {
-    let size = crate::render_size::RenderSize::at_dpi(page, opts.dpi as f32);
     let render_opts = size.options();
     // Pages are always opaque (alpha=255 inline — ALPHA_INL), so encode RGB:
     // 25% less raw data into deflate, smaller archives, identical pixels
     // (#599).
-    let (width, height) = if matches!(opts.rotation, UserRotation::None) {
+    let (width, height) = if matches!(rotation, UserRotation::None) {
         // No RGBA page buffer at all: rows go straight into `rgb` (#965).
         let (w, h) = size.display;
         rgb.reserve(w as usize * h as usize * 3);
@@ -281,7 +265,7 @@ fn build_page_png(
         (w, h)
     } else {
         let pixmap = render_pixmap(page, &render_opts)?;
-        let pixmap = match opts.rotation {
+        let pixmap = match rotation {
             UserRotation::Cw90 => pixmap.rotate_cw90(),
             UserRotation::Rot180 => pixmap.rotate_180(),
             UserRotation::Ccw90 => pixmap.rotate_ccw90(),
@@ -311,23 +295,7 @@ fn build_page_png(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Default)]
-    struct RecordingObserver {
-        progress: Vec<(usize, usize)>,
-        cancel_after: Option<usize>,
-    }
-
-    impl ExportObserver for RecordingObserver {
-        fn on_progress(&mut self, done: usize, total: usize) {
-            self.progress.push((done, total));
-        }
-
-        fn cancelled(&self) -> bool {
-            self.cancel_after
-                .is_some_and(|after| self.progress.len() >= after)
-        }
-    }
+    use crate::export_test_support::RecordingObserver;
 
     fn load_doc(name: &str) -> DjVuDocument {
         let data = std::fs::read(
@@ -377,12 +345,10 @@ mod tests {
         let opts = CbzOptions::default();
         let expected = djvu_to_cbz(&doc, &opts).unwrap();
 
-        let cursor = std::io::Cursor::new(Vec::new());
-        let mut zip = ZipWriter::new(cursor);
-        write_pages(&mut zip, &doc, &opts).unwrap();
-        let actual = zip.finish().unwrap().into_inner();
+        let mut actual = std::io::Cursor::new(Vec::new());
+        djvu_to_cbz_writer(&doc, &opts, &mut actual).unwrap();
 
-        assert_eq!(actual, expected);
+        assert_eq!(actual.into_inner(), expected);
     }
 
     #[test]
@@ -390,10 +356,9 @@ mod tests {
         let doc = load_doc("vega.djvu");
         let total = doc.page_count();
         let mut observer = RecordingObserver::default();
-        let cursor = std::io::Cursor::new(Vec::new());
-        let mut zip = ZipWriter::new(cursor);
+        let mut bytes = std::io::Cursor::new(Vec::new());
 
-        write_pages_with_observer(&mut zip, &doc, &CbzOptions::default(), &mut observer)
+        djvu_to_cbz_writer_with_observer(&doc, &CbzOptions::default(), &mut bytes, &mut observer)
             .expect("observer export must succeed");
 
         assert_eq!(
@@ -402,36 +367,10 @@ mod tests {
         );
     }
 
+    /// The writer closes the archive when the observer cancels, so the pages
+    /// written so far are a readable ZIP file.
     #[test]
-    fn cbz_writer_cancellation_leaves_only_completed_pages() {
-        let doc = load_doc("vega.djvu");
-        assert!(doc.page_count() > 1, "fixture must contain multiple pages");
-        let mut observer = RecordingObserver {
-            cancel_after: Some(1),
-            ..RecordingObserver::default()
-        };
-        let cursor = std::io::Cursor::new(Vec::new());
-        let mut zip = ZipWriter::new(cursor);
-
-        let error =
-            write_pages_with_observer(&mut zip, &doc, &CbzOptions::default(), &mut observer)
-                .expect_err("observer must cancel the export");
-        assert!(matches!(error, CbzError::Cancelled));
-        assert_eq!(observer.progress.len(), 1);
-
-        let bytes = zip
-            .finish()
-            .expect("partial archive must finish")
-            .into_inner();
-        let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-            .expect("partial archive must remain readable");
-        assert!(archive.len() <= 1, "no additional page may be written");
-    }
-
-    /// The public observer entry point closes the archive when the observer
-    /// cancels, so the pages written so far are a readable ZIP file.
-    #[test]
-    fn cbz_public_writer_cancellation_leaves_a_readable_archive() {
+    fn cbz_writer_cancellation_leaves_a_readable_archive_of_completed_pages() {
         let doc = load_doc("vega.djvu");
         assert!(doc.page_count() > 1, "fixture must contain multiple pages");
         let mut observer = RecordingObserver {
@@ -448,6 +387,7 @@ mod tests {
         )
         .expect_err("observer must cancel the export");
         assert!(matches!(error, CbzError::Cancelled));
+        assert_eq!(observer.progress.len(), 1);
 
         let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.into_inner()))
             .expect("partial archive must be readable");
@@ -488,26 +428,22 @@ mod tests {
         let doc = load_doc("vega.djvu");
         let opts = CbzOptions::default();
 
-        let default_cursor = std::io::Cursor::new(Vec::new());
-        let mut default_zip = ZipWriter::new(default_cursor);
-        write_pages(&mut default_zip, &doc, &opts).unwrap();
-        let default_bytes = default_zip.finish().unwrap().into_inner();
+        let mut default_bytes = std::io::Cursor::new(Vec::new());
+        djvu_to_cbz_writer(&doc, &opts, &mut default_bytes).unwrap();
 
-        let observed_cursor = std::io::Cursor::new(Vec::new());
-        let mut observed_zip = ZipWriter::new(observed_cursor);
-        let mut observer = NoOpObserver;
-        write_pages_with_observer(&mut observed_zip, &doc, &opts, &mut observer).unwrap();
-        let observed_bytes = observed_zip.finish().unwrap().into_inner();
+        let mut observed_bytes = std::io::Cursor::new(Vec::new());
+        djvu_to_cbz_writer_with_observer(&doc, &opts, &mut observed_bytes, &mut NoOpObserver)
+            .unwrap();
 
-        assert_eq!(observed_bytes, default_bytes);
+        assert_eq!(observed_bytes.into_inner(), default_bytes.into_inner());
     }
 
     #[test]
     fn cbz_writer_failing_sink_returns_io_error() {
         let doc = load_doc("chicken.djvu");
-        let mut zip = ZipWriter::new(crate::export_test_support::FailingWriter::after(2));
+        let sink = crate::export_test_support::FailingWriter::after(2);
 
-        let error = write_pages(&mut zip, &doc, &CbzOptions::default())
+        let error = djvu_to_cbz_writer(&doc, &CbzOptions::default(), sink)
             .expect_err("injected sink failure must be returned");
 
         assert!(matches!(

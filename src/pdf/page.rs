@@ -9,20 +9,6 @@ pub(super) fn px_to_pt(px: f32, dpi: f32) -> f32 {
     px * 72.0 / dpi
 }
 
-/// Raster size for a page given the `output_dpi` option.
-///
-/// When `output_dpi == 0` the native page resolution is kept. The raster is
-/// embedded in the page's native orientation (render it with
-/// [`RenderSize::native_options`]); the page's `/Rotate` entry turns it.
-pub(super) fn render_size(page: &DjVuPage, output_dpi: u32) -> RenderSize {
-    let native_dpi = page.dpi().max(1) as f32;
-    // PDF never upscales: a zero or above-native target DPI keeps native pixels.
-    if output_dpi == 0 || output_dpi as f32 >= native_dpi {
-        return RenderSize::at_scale(page, 1.0);
-    }
-    RenderSize::at_dpi(page, output_dpi as f32)
-}
-
 /// The PDF `/Rotate` angle (clockwise degrees) for a page's INFO rotation.
 pub(super) fn pdf_rotate(rotation: Rotation) -> u16 {
     match rotation {
@@ -77,8 +63,13 @@ pub(super) struct RenderedPage {
 ///
 /// This is the expensive step (pixel render, JPEG encode, JB2 decode, deflate)
 /// and can safely run in parallel across pages.
+///
+/// `size` is the raster size of the page for the export's output DPI. The
+/// raster is embedded in the page's native orientation (it is rendered with
+/// [`RenderSize::native_options`]); the page's `/Rotate` entry turns it.
 pub(super) fn render_page_data(
     page: &DjVuPage,
+    size: RenderSize,
     opts: &PdfOptions,
 ) -> Result<RenderedPage, PdfError> {
     let pw = page.width() as u32;
@@ -111,7 +102,6 @@ pub(super) fn render_page_data(
         }
         (Some(encode_img0_body(&rgb, rw, rh, opts)), layers)
     } else {
-        let size = render_size(page, opts.output_dpi);
         let (rw, rh) = size.native;
         // The render pipeline derives the IW44 decode scale from `width` (see
         // `RenderOptions::decode_scale`) (#377). The raster stays in native

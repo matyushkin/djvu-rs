@@ -26,8 +26,10 @@ use crate::{
     annotation::MapArea,
     djvu_document::{DjVuBookmark, DjVuDocument, DjVuPage, DocError},
     djvu_render::RenderError,
-    export_common::{PageRun, ScratchPool, export_pages},
+    export_common::ScratchPool,
     export_control::{ExportObserver, NoOpObserver, ZipWriteError},
+    export_job::{ExportJob, PageSink, PageSize},
+    render_size::RenderSize,
     text::Rect,
 };
 
@@ -245,56 +247,87 @@ pub fn djvu_to_epub_writer_with_observer<W: Write + Seek>(
     .map_err(zip_error)?;
     zip.write_all(CONTAINER_XML.as_bytes())?;
 
-    // 3. Per-page content. Building a page's artifacts (render → PNG encode →
-    //    text overlay → XHTML) is independent per page and CPU-heavy; only the
-    //    ZIP writing must be serial (a single `ZipWriter`, not `Send`).
-    //    #629: each page builds on a cold clone — decode caches drop with it.
-    let page_count = doc.page_count();
-    let pages: Vec<usize> = (0..page_count).collect();
+    // 3. Per-page content, then the navigation and package documents.
+    //    Building a page's artifacts (render → PNG encode → text overlay →
+    //    XHTML) is independent per page and CPU-heavy; only the ZIP writing
+    //    must be serial (a single `ZipWriter`, not `Send`).
+    let job = ExportJob::new(doc, None, PageSize::Dpi(opts.dpi));
     let names = crate::export_common::PageNames::from_document(doc);
-    let mut image_names: Vec<String> = Vec::with_capacity(page_count);
     let scratch = ScratchPool::default();
-    let run = export_pages(
-        &pages,
+    job.run(
         observer,
-        |i| scratch.with(|rgba| build_page_artifacts(&doc.page(i)?.clone(), i, opts, &names, rgba)),
-        |_, art| {
-            write_page_artifacts(&mut zip, &art)?;
-            image_names.push(art.img_name);
-            Ok(())
+        |page| {
+            scratch.with(|rgba| {
+                build_page_artifacts(&page.page, page.index, page.size, opts, &names, rgba)
+            })
         },
-    )?;
-    if run == PageRun::Cancelled {
-        return finish_cancelled_epub(zip);
-    }
-
-    // 4. Navigation document
-    let nav_xhtml = build_nav(doc.bookmarks(), page_count, &names);
-    zip.start_file(
-        "OEBPS/nav.xhtml",
-        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        EpubSink {
+            zip,
+            doc,
+            opts,
+            names: &names,
+            image_names: Vec::with_capacity(job.page_count()),
+        },
     )
-    .map_err(zip_error)?;
-    zip.write_all(nav_xhtml.as_bytes())?;
-
-    // 5. OPF package document
-    let opf = build_opf(opts, page_count, &image_names);
-    zip.start_file(
-        "OEBPS/content.opf",
-        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )
-    .map_err(zip_error)?;
-    zip.write_all(opf.as_bytes())?;
-
-    zip.finish().map_err(zip_error)?;
-    Ok(())
 }
 
-/// Finish the ZIP central directory so callers can inspect the valid partial
-/// archive produced before cancellation, then report cancellation.
-fn finish_cancelled_epub<W: Write + Seek>(zip: ZipWriter<W>) -> Result<(), EpubError> {
-    zip.finish().map_err(zip_error)?;
-    Err(EpubError::Cancelled)
+/// The serial half of the EPUB writer: two entries per page, then the
+/// navigation and package documents that list every page.
+struct EpubSink<'a, W: Write + Seek> {
+    zip: ZipWriter<W>,
+    doc: &'a DjVuDocument,
+    opts: &'a EpubOptions,
+    names: &'a crate::export_common::PageNames,
+    /// Image file name of each written page, for the package document.
+    image_names: Vec<String>,
+}
+
+impl<W: Write + Seek> PageSink for EpubSink<'_, W> {
+    type Page = PageArtifacts;
+    type Output = ();
+    type Error = EpubError;
+
+    fn write_page(&mut self, _position: usize, art: PageArtifacts) -> Result<(), EpubError> {
+        write_page_artifacts(&mut self.zip, &art)?;
+        self.image_names.push(art.img_name);
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<(), EpubError> {
+        let page_count = self.image_names.len();
+
+        // 4. Navigation document
+        let nav_xhtml = build_nav(self.doc.bookmarks(), page_count, self.names);
+        self.zip
+            .start_file(
+                "OEBPS/nav.xhtml",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .map_err(zip_error)?;
+        self.zip.write_all(nav_xhtml.as_bytes())?;
+
+        // 5. OPF package document
+        let opf = build_opf(self.opts, page_count, &self.image_names);
+        self.zip
+            .start_file(
+                "OEBPS/content.opf",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .map_err(zip_error)?;
+        self.zip.write_all(opf.as_bytes())?;
+
+        self.zip.finish().map_err(zip_error)?;
+        Ok(())
+    }
+
+    /// Finish the ZIP central directory so callers can inspect the valid
+    /// partial archive produced before cancellation.
+    fn cancel(self) -> EpubError {
+        match self.zip.finish() {
+            Ok(_) => EpubError::Cancelled,
+            Err(error) => zip_error(error),
+        }
+    }
 }
 
 // ── Per-page writer ───────────────────────────────────────────────────────────
@@ -339,13 +372,14 @@ fn write_page_artifacts<W: Write + Seek>(
 fn build_page_artifacts(
     page: &DjVuPage,
     index: usize,
+    size: RenderSize,
     opts: &EpubOptions,
     names: &crate::export_common::PageNames,
     rgba: &mut Vec<u8>,
 ) -> Result<PageArtifacts, EpubError> {
-    // Scale to the requested output DPI. The image comes out in display
-    // orientation (after the INFO rotation), so `w × h` is the display size.
-    let size = crate::render_size::RenderSize::at_dpi(page, opts.dpi as f32);
+    // `size` is the page scaled to the requested output DPI. The image comes
+    // out in display orientation (after the INFO rotation), so `w × h` is the
+    // display size.
     let (w, h) = size.display;
     let render_opts = size.options();
     // Stream the RGBA scanlines when the page allows it, else fall back to a
@@ -903,23 +937,7 @@ const CONTAINER_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 mod tests {
     use super::*;
     use crate::export_common::PageNames;
-
-    #[derive(Default)]
-    struct RecordingObserver {
-        progress: Vec<(usize, usize)>,
-        cancel_after: Option<usize>,
-    }
-
-    impl ExportObserver for RecordingObserver {
-        fn on_progress(&mut self, done: usize, total: usize) {
-            self.progress.push((done, total));
-        }
-
-        fn cancelled(&self) -> bool {
-            self.cancel_after
-                .is_some_and(|after| self.progress.len() >= after)
-        }
-    }
+    use crate::export_test_support::RecordingObserver;
 
     fn load_doc(name: &str) -> DjVuDocument {
         let data = std::fs::read(
@@ -1173,11 +1191,13 @@ mod tests {
         let doc = load_doc("boy_jb2_rotate90.djvu");
         let page = doc.page(0).unwrap();
         let opts = EpubOptions::default();
+        let size = RenderSize::at_dpi(page, opts.dpi as f32);
         let art =
-            build_page_artifacts(page, 0, &opts, &PageNames::default(), &mut Vec::new()).unwrap();
+            build_page_artifacts(page, 0, size, &opts, &PageNames::default(), &mut Vec::new())
+                .unwrap();
         let decoder = png::Decoder::new(std::io::Cursor::new(&art.png_bytes));
         let info = decoder.read_info().unwrap().info().clone();
-        let want = crate::render_size::RenderSize::at_dpi(page, opts.dpi as f32).display;
+        let want = size.display;
         assert_eq!((info.width, info.height), want);
         assert!(
             want.0 > want.1,

@@ -1,5 +1,6 @@
 use super::*;
 use crate::export_common::PageNames;
+use crate::export_test_support::RecordingObserver;
 
 #[test]
 fn test_pdf_escape_string() {
@@ -257,23 +258,6 @@ fn load_doc(name: &str) -> crate::djvu_document::DjVuDocument {
     let data =
         std::fs::read(assets_path().join(name)).unwrap_or_else(|_| panic!("{name} must exist"));
     crate::djvu_document::DjVuDocument::parse(&data).unwrap_or_else(|e| panic!("parse failed: {e}"))
-}
-
-#[derive(Default)]
-struct RecordingObserver {
-    progress: Vec<(usize, usize)>,
-    cancel_after: Option<usize>,
-}
-
-impl ExportObserver for RecordingObserver {
-    fn on_progress(&mut self, done: usize, total: usize) {
-        self.progress.push((done, total));
-    }
-
-    fn cancelled(&self) -> bool {
-        self.cancel_after
-            .is_some_and(|after| self.progress.len() >= after)
-    }
 }
 
 fn load_fixture_doc(name: &str) -> crate::djvu_document::DjVuDocument {
@@ -691,7 +675,7 @@ fn collect_mask_stream_g4_returns_none_for_no_sjbz() {
 fn pdf_rgb_streaming_matches_pixmap_rgb() {
     let doc = load_doc("boy.djvu");
     let page = doc.page(0).unwrap();
-    let size = render_size(page, PdfOptions::default().output_dpi);
+    let size = PageSize::DpiNoUpscale(PdfOptions::default().output_dpi).resolve(page);
     let (rw, rh) = size.native;
     let opts = size.native_options(page);
 
