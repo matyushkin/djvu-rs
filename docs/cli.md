@@ -38,6 +38,9 @@ djvu render file.djvu --format pdf --dpi 72 --output small.pdf
 djvu render file.djvu --all --format epub --output out.epub
 djvu render file.djvu --all --format cbz --output out.cbz
 
+# Render a page with damaged chunks as a best-effort image (strict without the flag)
+djvu render damaged.djvu --permissive --output page1.png
+
 # Render page 3 to PNG, a quarter turn clockwise on top of the page's own rotation
 djvu render file.djvu --page 3 --rotate cw90 --output page3.png
 
@@ -124,11 +127,33 @@ unsupported combination. Several conflicts are listed together.
 | `--format epub` | refused | whole document (also without `--all`) | yes, default 150 | refused |
 | `--layer mask`, `foreground` or `background` (PNG only) | page N, default 1 | one PNG per page into a directory | refused (stored resolution) | yes |
 
+`--permissive` takes effect for composite PNG output, single page or `--all`.
+It is refused with `--format pdf`, `epub` or `cbz` and with a single `--layer`,
+because those writers have no best-effort mode.
+
 `--layer` other than `composite` writes PNG only, so it is refused together with
 `--format pdf`, `epub` or `cbz`. `--page` is never combined with `--all`.
 `--rotate none` and the default `--dpi 150` are always accepted. PDF and EPUB
 have no page selection or rotation yet, so those two options are refused there
 instead of being dropped.
+
+### Damaged pages: strict or permissive
+
+`djvu render` is strict by default. When a page has a damaged chunk (for
+example a truncated background), the command prints the decode error, exits
+non-zero and writes no file. A conversion tool must not turn a damaged page
+into a partial image without being asked. `--permissive` is the opt-in: the
+background keeps what decoded before the first error (it can be blurry or
+blank), and a mask that fails to decode is left out. Nothing reports what was
+skipped. On an intact page the output is identical with or without the flag.
+
+The channels differ on purpose. The CLI and the Python bindings
+(`page.render(permissive=True)`, see the
+[Python guide](../djvu-py/GUIDE.md#damaged-pages-strict-or-permissive)) are
+strict by default and take permissive as an opt-in. The WebAssembly bindings
+and the C FFI are permissive by default, because they feed viewers, where a
+partial page is better than a blank one. Rust callers choose with
+`RenderOptions::with_permissive`; the default there is strict.
 
 ## Encoding profiles
 

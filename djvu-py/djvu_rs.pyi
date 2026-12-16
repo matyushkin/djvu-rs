@@ -278,6 +278,7 @@ class Page:
         size: Optional[Tuple[int, int]] = None,
         region: Optional[Tuple[int, int, int, int]] = None,
         quality: Union[Literal["full", "coarse"], int, None] = None,
+        permissive: bool = False,
     ) -> Pixmap:
         """Render the page; native DPI when both `dpi` and `size` are None.
 
@@ -286,6 +287,12 @@ class Page:
         orientation, served from the tile cache. `quality` is "full" (the
         default), "coarse" (a fast preview; DecodeError on a page without a
         background), or a chunk index n (background chunks 0..=n).
+
+        `permissive` is False by default: a damaged chunk raises DecodeError.
+        With True the render returns a best-effort image: the background
+        keeps what decoded before the first error (possibly blurry or
+        blank) and a mask that fails to decode is left out. Nothing
+        reports what was skipped.
         """
     def text(self) -> Optional[str]:
         """The page text, or None when there is no text layer."""

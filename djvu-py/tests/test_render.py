@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import djvu_rs as djvu
+import pytest
 
 
 def _is_blank(data: bytes) -> bool:
@@ -74,3 +75,47 @@ def test_render_alpha_channel_opaque(boy_path):
     data = pix.data()
     alphas = data[3::4]
     assert set(alphas) == {255}
+
+
+# ── permissive rendering of a damaged page ──────────────────────────────────
+
+
+def test_render_strict_by_default_raises_on_damaged_page(damaged_boy_bytes):
+    page = djvu.Document.from_bytes(damaged_boy_bytes).page(0)
+    with pytest.raises(djvu.DecodeError):
+        page.render()
+    with pytest.raises(djvu.DecodeError):
+        page.render(permissive=False)
+
+
+def test_render_permissive_returns_an_image_for_a_damaged_page(
+    damaged_boy_bytes, boy_path
+):
+    page = djvu.Document.from_bytes(damaged_boy_bytes).page(0)
+    intact = djvu.Document.open(str(boy_path)).page(0)
+    pix = page.render(permissive=True)
+    assert (pix.width, pix.height) == (intact.width, intact.height)
+    assert len(pix.data()) == pix.width * pix.height * 4
+
+
+def test_render_permissive_honours_dpi_size_and_region(damaged_boy_bytes):
+    page = djvu.Document.from_bytes(damaged_boy_bytes).page(0)
+    half = page.render(dpi=page.dpi / 2, permissive=True)
+    assert half.width == round(page.width / 2)
+    exact = page.render(size=(64, 80), permissive=True)
+    assert (exact.width, exact.height) == (64, 80)
+    crop = page.render(region=(0, 0, 32, 40), permissive=True)
+    assert (crop.width, crop.height) == (32, 40)
+    with pytest.raises(djvu.DecodeError):
+        page.render(size=(64, 80))
+
+
+def test_render_permissive_is_identical_on_an_intact_page(boy_path):
+    page = djvu.Document.open(str(boy_path)).page(0)
+    assert page.render(permissive=True).data() == page.render().data()
+
+
+def test_render_permissive_is_keyword_only(boy_path):
+    page = djvu.Document.open(str(boy_path)).page(0)
+    with pytest.raises(TypeError):
+        page.render(None, None, None, None, True)  # type: ignore[call-arg]

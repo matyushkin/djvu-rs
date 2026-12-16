@@ -20,6 +20,7 @@ page.render(size=(1200, 1600))                   # exact output size
 page.render(dpi=150, region=(0, 400, 800, 600))  # (x, y, w, h) crop of that render
 page.render(dpi=72, quality='coarse')            # fast preview
 page.render(dpi=150, quality=0)                  # background chunks 0..=n (progressive)
+page.render(dpi=150, permissive=True)            # best effort on a damaged page
 ```
 
 A `region` is in the displayed (rotated) orientation and is served from the
@@ -32,6 +33,30 @@ The old `render_region`, `render_coarse` and `render_progressive` were removed
 in 1.0.0; the
 [migration guide](https://github.com/matyushkin/djvu-rs/blob/main/docs/migration.md#100)
 lists the `render` call that replaces each.
+
+### Damaged pages: strict or permissive
+
+`Page.render` is strict by default. A page with a damaged chunk raises
+`DecodeError`, so a conversion script never turns a damaged page into a
+partial image without noticing. Pass `permissive=True` (keyword-only) to get a
+best-effort image instead: the background keeps what decoded before the first
+error (it can be blurry or blank), and a mask that fails to decode is left
+out. Nothing reports what was skipped, so use it when a partial image is
+better than none, for example a preview.
+
+```python
+page = djvu.Document.open('scan.djvu').page(0)
+try:
+    pixmap = page.render(dpi=150)
+except djvu.DecodeError:
+    pixmap = page.render(dpi=150, permissive=True)   # what could be decoded
+```
+
+The channels differ on purpose. Python and the CLI (`djvu render
+--permissive`) are strict by default and offer permissive as an opt-in,
+because they are conversion tools. The WebAssembly and C bindings are
+permissive by default, because they feed viewers where a partial page beats
+a blank one. Rust callers choose with `RenderOptions::with_permissive`.
 
 ## Export
 

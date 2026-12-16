@@ -13,6 +13,7 @@ the GIL.
 | Render a page to PIL / numpy | `page.render(dpi=150).to_pil()` / `.to_numpy()` — [rendering](https://github.com/matyushkin/djvu-rs/blob/main/djvu-py/GUIDE.md#rendering) |
 | Extract text | `page.text()`, or `page.text_layer()` for words with coordinates |
 | Convert DjVu → PDF, EPUB, CBZ, TIFF | `doc.write_pdf(path)` and friends — [export](https://github.com/matyushkin/djvu-rs/blob/main/djvu-py/GUIDE.md#export) |
+| Render a damaged page as well as it decodes | `page.render(permissive=True)` — strict by default, see [damaged pages](https://github.com/matyushkin/djvu-rs/blob/main/djvu-py/GUIDE.md#damaged-pages-strict-or-permissive) |
 | Build a viewer (previews, viewport crops) | `page.render(quality='coarse')`, `page.render(region=(x, y, w, h))` |
 | Edit metadata, bookmarks, links, text layer | `djvu.Editor` — [editing](https://github.com/matyushkin/djvu-rs/blob/main/djvu-py/GUIDE.md#editing) |
 | Create a DjVu page from an image | `djvu.encode_page(image)` — [encoding](https://github.com/matyushkin/djvu-rs/blob/main/djvu-py/GUIDE.md#create-a-page-from-an-image) |

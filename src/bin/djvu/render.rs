@@ -27,12 +27,17 @@ fn value_name<T: clap::ValueEnum>(value: &T) -> String {
 /// file that is not what the user asked for (#1050). `page` and `dpi` are
 /// `None` when the user did not type them, so a default never counts as a
 /// conflict.
+///
+/// `--permissive` (#1051) is a render option of the composite PNG path only:
+/// the PDF, EPUB and CBZ writers and the layer extractors have no permissive
+/// mode, so it is refused there too.
 fn render_conflicts(
     page: Option<usize>,
     dpi: Option<u32>,
     format: &Format,
     layer: &Layer,
     rotate: &RotateArg,
+    permissive: bool,
 ) -> Vec<String> {
     let mut conflicts = Vec::new();
     let format_name = value_name(format);
@@ -64,6 +69,18 @@ fn render_conflicts(
             "--dpi cannot be used with --layer {layer_name}: a layer is written at its stored resolution"
         ));
     }
+    if permissive {
+        if !matches!(format, Format::Png) {
+            conflicts.push(format!(
+                "--permissive cannot be used with --format {format_name}: only PNG output can render a damaged page best-effort"
+            ));
+        }
+        if single_layer {
+            conflicts.push(format!(
+                "--permissive cannot be used with --layer {layer_name}: layer extraction has no best-effort mode"
+            ));
+        }
+    }
     conflicts
 }
 
@@ -76,9 +93,10 @@ pub(super) fn cmd_render(
     format: Format,
     layer: Layer,
     rotate: RotateArg,
+    permissive: bool,
     output: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let conflicts = render_conflicts(page, dpi, &format, &layer, &rotate);
+    let conflicts = render_conflicts(page, dpi, &format, &layer, &rotate, permissive);
     if !conflicts.is_empty() {
         return Err(format!(
             "unsupported option combination for `djvu render`:\n  - {}",
@@ -112,9 +130,11 @@ pub(super) fn cmd_render(
     let dpi = dpi.unwrap_or(DEFAULT_DPI);
 
     // When the `parallel` feature is enabled and --all is requested for PNG,
-    // use rayon-based parallel rendering via the DjVuDocument API.
+    // use rayon-based parallel rendering via the DjVuDocument API. That
+    // helper has no permissive mode, so --permissive takes the sequential
+    // path below (which also reuses one pixmap for every page).
     #[cfg(feature = "parallel")]
-    if all && matches!(format, Format::Png) {
+    if all && !permissive && matches!(format, Format::Png) {
         return render_png_parallel(path, dpi, to_user_rotation(&rotate), output);
     }
 
@@ -123,7 +143,7 @@ pub(super) fn cmd_render(
     let user_rot = to_user_rotation(&rotate);
 
     match format {
-        Format::Png => render_png(&doc, page, all, dpi, count, user_rot, output),
+        Format::Png => render_png(&doc, page, all, dpi, count, user_rot, permissive, output),
         Format::Pdf | Format::Epub => unreachable!(),
         Format::Cbz => render_cbz(path, page, all, dpi, count, user_rot, output),
     }
@@ -233,6 +253,7 @@ pub(super) fn pixmap_to_rgba(pm: &djvu_rs::Pixmap) -> Vec<u8> {
     rgba
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_png(
     doc: &Document,
     page: usize,
@@ -240,6 +261,7 @@ pub(super) fn render_png(
     dpi: u32,
     count: usize,
     rotate: djvu_rs::djvu_render::UserRotation,
+    permissive: bool,
     output: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // One pixmap for every page: a 300 dpi Letter page is 33.6 MB, and a
@@ -249,7 +271,7 @@ pub(super) fn render_png(
         std::fs::create_dir_all(output)?;
         for i in 0..count {
             let out = output.join(format!("page_{:04}.png", i + 1));
-            render_page_png(doc, i, dpi, rotate, &out, &mut pixmap)?;
+            render_page_png(doc, i, dpi, rotate, permissive, &out, &mut pixmap)?;
         }
     } else {
         let idx = page_idx(page, count)?;
@@ -258,7 +280,7 @@ pub(super) fn render_png(
         {
             std::fs::create_dir_all(parent)?;
         }
-        render_page_png(doc, idx, dpi, rotate, output, &mut pixmap)?;
+        render_page_png(doc, idx, dpi, rotate, permissive, output, &mut pixmap)?;
     }
     Ok(())
 }
@@ -376,12 +398,16 @@ pub(super) fn render_page_png(
     idx: usize,
     dpi: u32,
     rotate: djvu_rs::djvu_render::UserRotation,
+    permissive: bool,
     out: &Path,
     pixmap: &mut djvu_rs::Pixmap,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let page = doc.page(idx)?;
     let (w, h) = page.size_at_dpi(dpi as f32);
-    djvu_rs::djvu_render::RenderRequest::new(page.options_for_size(w, h))
+    // Strict unless the user opted in: a conversion tool must not turn a
+    // damaged page into a partial image without being asked (#1051).
+    let options = page.options_for_size(w, h).with_permissive(permissive);
+    djvu_rs::djvu_render::RenderRequest::new(options)
         .pixmap_into(doc.inner().page(idx)?, pixmap)?;
     let rotated;
     let pixmap = if matches!(rotate, djvu_rs::djvu_render::UserRotation::None) {

@@ -132,6 +132,11 @@ The npm package ships TypeScript declarations and scalar + `simd128` builds
 demo and [lazy HTTP `Range` loading](examples/wasm/range_lazy.md)
 (`wasm-lazy` feature); packaging details in [`docs/packaging.md`](docs/packaging.md).
 
+The WebAssembly bindings render a damaged page best-effort by default, because
+they feed viewers. The CLI and Python are strict by default and take
+`djvu render --permissive` / `page.render(permissive=True)` as an opt-in; see
+[Damaged pages](docs/cli.md#damaged-pages-strict-or-permissive).
+
 ## Status & limitations
 
 - **No desktop viewer.** The library and CLI have no GUI. For the web, the npm

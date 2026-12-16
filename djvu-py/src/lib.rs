@@ -980,6 +980,7 @@ impl Page {
         dpi: Option<f32>,
         region: Option<(u32, u32, u32, u32)>,
         quality: Quality,
+        permissive: bool,
     ) -> PyResult<Pixmap> {
         let pixmap = py.detach(|| {
             let page = self
@@ -991,7 +992,8 @@ impl Page {
                 Some((w, h)) => (w.unwrap_or(dw), h.unwrap_or(dh)),
                 None => (dw, dh),
             };
-            let mut request = RenderRequest::new(page.options_for_size(w, h)).quality(quality);
+            let options = page.options_for_size(w, h).with_permissive(permissive);
+            let mut request = RenderRequest::new(options).quality(quality);
             if let Some((x, y, width, height)) = region {
                 request = request
                     .region(RenderRect {
@@ -1048,18 +1050,25 @@ impl Page {
     ///         for a fast, blurry preview from the first background chunk;
     ///         an int ``n`` for background chunks ``0..=n`` (a progressive
     ///         step; ``bg44_chunk_count - 1`` is the full render).
+    ///     permissive: ``False`` (the default) is strict: a damaged chunk
+    ///         raises ``DecodeError``. ``True`` returns a best-effort image
+    ///         instead: the background keeps what decoded before the first
+    ///         error (it can be blurry or blank), and a mask that fails to
+    ///         decode is left out. Nothing reports what was skipped, so
+    ///         keep the default when a silent partial image would be wrong.
     ///
     /// Returns:
     ///     Pixmap with width, height, and RGBA data.
     ///
     /// Raises:
     ///     ValueError: both ``dpi`` and ``size``, or an unknown ``quality``.
-    ///     DecodeError: a decode error, a step past the last chunk, or a
-    ///         coarse render of a page without a background.
+    ///     DecodeError: a decode error (unless ``permissive``), a step past
+    ///         the last chunk, or a coarse render of a page without a
+    ///         background.
     ///
     /// Releases the GIL for the (CPU-heavy) decode + compositing + resampling
     /// work, so other Python threads can render other pages concurrently.
-    #[pyo3(signature = (dpi=None, *, size=None, region=None, quality=None))]
+    #[pyo3(signature = (dpi=None, *, size=None, region=None, quality=None, permissive=false))]
     fn render(
         &self,
         py: Python<'_>,
@@ -1067,13 +1076,14 @@ impl Page {
         size: Option<(u32, u32)>,
         region: Option<(u32, u32, u32, u32)>,
         quality: Option<&Bound<'_, PyAny>>,
+        permissive: bool,
     ) -> PyResult<Pixmap> {
         if dpi.is_some() && size.is_some() {
             return Err(PyValueError::new_err("pass dpi or size, not both"));
         }
         let quality = parse_quality(quality)?;
         let size = size.map(|(w, h)| (Some(w), Some(h)));
-        self.render_request(py, size, dpi, region, quality)
+        self.render_request(py, size, dpi, region, quality, permissive)
     }
 
     /// Number of BG44 refinement chunks (0 for bilevel pages).
