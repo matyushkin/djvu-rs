@@ -75,7 +75,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: >-
           cargo doc --workspace --exclude djvu-py --no-deps
-          --features cli,epub,tiff,async,parallel,mmap,serde,image,wasm-lazy,ocr-onnx,experimental,iw44-probe,ffi
+          --features cli,epub,tiff,async,parallel,mmap,serde,image-0_25,wasm-lazy,ocr-onnx,experimental,iw44-probe,ffi
 
   # ── Tests ────────────────────────────────────────────────────────────────────
   # stable: every push + PRs, full suite on main
@@ -120,7 +120,7 @@ jobs:
       # README.md and docs/guide.md via the ReadmeDoctests / GuideDoctests
       # includes in src/lib.rs (doc-sync gate).
       - name: README doctests
-        run: cargo test --doc --features cli,tiff,async,serde,image,epub
+        run: cargo test --doc --features cli,tiff,async,serde,image-0_25,epub
 
       - name: Build (no_std check)
         run: cargo build --no-default-features

@@ -29,7 +29,7 @@ API, so a requirement of `djvu-rs = "1"` selects every later `1.x` release.
 | [0.38.0](#0380) | renders pages that carry a rotation, uses `render_into` or `render_region`, writes metadata, exports PDF, or matches on `DjvmError` |
 | [0.45.0](#0450) | builds with Rust older than 1.89 |
 | [0.46.0](#0460) | enables the feature `ocr-neural` or `ocr-neural-candle`, or runs `djvu ocr --backend candle` |
-| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`) |
+| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature |
 
 The calls below did not change between 0.30 and 0.45. Code that uses nothing
 else compiles after the version bump alone:
@@ -473,11 +473,12 @@ give a form that compiles on both 0.46 and 1.0.
 
 **Surface outside the stable API.** The review of the public surface
 before the freeze ([`api-review-1.0.md`](api-review-1.0.md)) moves the C
-API behind an `ffi` feature, hides the `wasm` module and removes the empty
-`jpeg` feature. It also gives every error that held a formatted message a
-typed source, replaces `djvu_rs::Error` with a djvu-rs-owned enum, and
-removes error variants that nothing returned. The sections at the end of
-this release say what to change.
+API behind an `ffi` feature, hides the `wasm` module, removes the empty
+`jpeg` feature and renames the `image` feature to `image-0_25`. It also
+gives every error that held a formatted message a typed source, replaces
+`djvu_rs::Error` with a djvu-rs-owned enum, and removes error variants that
+nothing returned. The sections at the end of this release say what to
+change.
 
 ### The `render_*` variants are removed
 
@@ -1080,6 +1081,23 @@ pub fn epub_options() -> EpubOptions {
 The feature enabled nothing that `std` does not already enable: JPEG
 backgrounds are decoded with the default features, as before. Remove
 `"jpeg"` from the feature list.
+
+### The `image` feature is now `image-0_25`
+
+The module `image_compat` implements traits of the `image` crate, so the
+version of that crate is part of the djvu-rs API. The feature name now says
+which version: `image` 0.25. A later breaking release of `image` gets its
+own feature next to this one, and `image-0_25` keeps its types.
+
+Nothing in the module changed. Rename the feature in your `Cargo.toml`:
+
+```toml
+# Before
+djvu-rs = { version = "0.46", features = ["image"] }
+
+# After
+djvu-rs = { version = "1", features = ["image-0_25"] }
+```
 
 ### `djvu_zp::ZpDecoder` registers are private
 

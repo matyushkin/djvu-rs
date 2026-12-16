@@ -37,11 +37,11 @@ full power-set explosion (which is intractable for ~20 features).
 | `parallel` | rayon multi-page render | `Test (parallel feature)` |
 | `mmap` | memory-mapped I/O | feature-matrix job |
 | `serde` | Serialize/Deserialize for public data types | feature-matrix job, `serde_roundtrip` test |
-| `image` | `image::ImageDecoder` integration | feature-matrix job, `image_decoder` test |
+| `image-0_25` | `image::ImageDecoder` integration (`image` 0.25) | feature-matrix job, `image_decoder` test |
 | `wasm` (wasm32) | wasm-bindgen bindings | `wasm32 build check` |
 | `wasm-lazy` (wasm32) | lazy browser open: Range-based bundled, per-file indirect | `wasm32 build check` |
 | `wasm` + `+simd128` (wasm32) | simd128 IW44 kernels | `wasm32 build check` |
-| `cli,tiff,async,serde,image,epub` | README doctest union | `README doctests` (required, in `Test (stable)`) |
+| `cli,tiff,async,serde,image-0_25,epub` | README doctest union | `README doctests` (required, in `Test (stable)`) |
 | `ocr-tesseract` | supported OCR backend | `OCR (tesseract)` (main-only) |
 
 ### Combinations deliberately outside the required gates
@@ -63,7 +63,7 @@ full power-set explosion (which is intractable for ~20 features).
    all three and layers `clap`+`serde_json` on top. No writer dependency is
    reachable without its feature.
 3. **`std`-implied features.** `pdf`, `epub`, `cbz`, `tiff`, `async`,
-   `parallel`, `mmap`, `image`, `wasm`, and all `ocr-*` features imply `std`.
+   `parallel`, `mmap`, `image-0_25`, `wasm`, and all `ocr-*` features imply `std`.
    The `no_std` surface is exactly the codec primitives.
 4. **Additivity.** Enabling more features never removes or breaks an item that
    built with fewer. Any two documented features must compose.
@@ -82,7 +82,7 @@ cargo check --features epub
 cargo check --features cli
 cargo check --features async
 cargo check --features serde
-cargo check --features image
+cargo check --features image-0_25
 cargo check --features tiff
 cargo check --features mmap
 cargo check --features parallel

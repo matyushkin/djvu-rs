@@ -101,8 +101,10 @@ djvu-rs to that crate's major version: its next breaking release becomes a
 breaking release of djvu-rs. Stable signatures use only `core`/`alloc`/`std`
 types, types of the workspace crates, and `tokio` 1.x / `futures-core` 0.3
 in the `async` surface. Any other crate's types sit behind an experimental
-or a version-named feature (`image` 0.25 behind `image`, see the
-[1.0 review](api-review-1.0.md), row C3).
+or a version-named feature (`image` 0.25 behind `image-0_25`, see the
+[1.0 review](api-review-1.0.md), row C3). When such a crate makes a breaking
+release, djvu-rs adds a feature for the new version next to the old one, so
+the old feature keeps its types.
 
 **Hidden items.** A `#[doc(hidden)] pub` item is internal to the workspace and
 is not covered: the codec crates use it for the parts the root crate needs

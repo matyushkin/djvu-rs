@@ -61,7 +61,7 @@ jobs:
             features: ""
           - name: "djvu-rs, writer and async features"
             package: djvu-rs
-            features: "pdf,epub,cbz,tiff,async,parallel,mmap,serde,image"
+            features: "pdf,epub,cbz,tiff,async,parallel,mmap,serde,image-0_25"
           - name: "codec crates"
             package: "djvu-zp,djvu-bzz,djvu-iff,djvu-bitmap,djvu-pixmap,djvu-jb2,djvu-iw44"
             features: ""
@@ -165,10 +165,10 @@ jobs:
             flags: "--features mmap"
           - name: "serde"
             flags: "--features serde"
-          - name: "image"
-            flags: "--features image"
+          - name: "image-0_25"
+            flags: "--features image-0_25"
           - name: "kitchen-sink"
-            flags: "--features cli,tiff,async,serde,image,epub,mmap,parallel"
+            flags: "--features cli,tiff,async,serde,image-0_25,epub,mmap,parallel"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

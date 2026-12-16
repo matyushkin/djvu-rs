@@ -24,7 +24,7 @@ run scripts/check_package_versions.sh                       # py/npm versions tr
 run cargo build --no-default-features                       # no_std (host)
 # Broken or private intra-doc links (mirrors the "Rustdoc" Lint step).
 run env RUSTDOCFLAGS='-D warnings' cargo doc --workspace --exclude djvu-py --no-deps \
-  --features cli,epub,tiff,async,parallel,mmap,serde,image,wasm-lazy,ocr-onnx,experimental,iw44-probe,ffi
+  --features cli,epub,tiff,async,parallel,mmap,serde,image-0_25,wasm-lazy,ocr-onnx,experimental,iw44-probe,ffi
 
 # wasm32 — the gate that catches no_std `vec!` / leaked `std::*` (#448 class).
 if rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unknown'; then
@@ -53,6 +53,6 @@ fi
 # README.md and docs/guide.md via the ReadmeDoctests / GuideDoctests includes
 # in src/lib.rs (doc-sync gate,
 # mirrors the "README doctests" CI step).
-run cargo test --doc --features cli,tiff,async,serde,image,epub
+run cargo test --doc --features cli,tiff,async,serde,image-0_25,epub
 
 printf '\n\xe2\x9c\x93 local CI gates passed\n'

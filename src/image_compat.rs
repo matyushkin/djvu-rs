@@ -5,10 +5,13 @@
 //! `image` crate, making djvu-rs a first-class image format usable anywhere
 //! image-rs pipelines are used.
 //!
+//! The module needs the `image-0_25` feature. The feature name carries the
+//! version of the `image` crate whose traits the module implements.
+//!
 //! ## Key public types
 //!
 //! - [`DjVuDecoder`](crate::image_compat::DjVuDecoder) — implements `image::ImageDecoder` and `image::ImageDecoderRect`
-//!   for a single DjVu page (compatible with `image` 0.25+)
+//!   for a single DjVu page (`image` 0.25)
 //! - [`ImageCompatError`](crate::image_compat::ImageCompatError) — typed errors from this module
 //!
 //! ## Usage
