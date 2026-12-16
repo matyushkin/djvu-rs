@@ -1,6 +1,31 @@
-//! Test-only writers shared by streaming export tests.
+//! Test-only writers and observers shared by the export tests.
 
 use std::io::{self, Seek, SeekFrom, Write};
+
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
+use crate::export_control::ExportObserver;
+
+/// An observer that records every progress report and asks to cancel once
+/// `cancel_after` reports have arrived (`Some(0)` cancels before the first
+/// page).
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
+#[derive(Default)]
+pub(crate) struct RecordingObserver {
+    pub(crate) progress: Vec<(usize, usize)>,
+    pub(crate) cancel_after: Option<usize>,
+}
+
+#[cfg(any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff"))]
+impl ExportObserver for RecordingObserver {
+    fn on_progress(&mut self, done: usize, total: usize) {
+        self.progress.push((done, total));
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel_after
+            .is_some_and(|after| self.progress.len() >= after)
+    }
+}
 
 /// A sink that accepts a fixed number of complete writes, then returns an
 /// injected I/O error.

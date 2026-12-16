@@ -360,7 +360,15 @@ mod export_common;
 #[cfg(feature = "std")]
 pub mod export_control;
 
-/// Test-only sinks for exercising streaming exporter failure contracts.
+/// The export job (which pages, at what size, how the run ends) that the PDF,
+/// EPUB, CBZ, and TIFF writers run.
+#[cfg(all(
+    feature = "std",
+    any(feature = "pdf", feature = "epub", feature = "cbz", feature = "tiff")
+))]
+mod export_job;
+
+/// Test-only sinks and observers for the export tests.
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod export_test_support;
 

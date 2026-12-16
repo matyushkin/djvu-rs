@@ -28,8 +28,8 @@ use crate::{
     annotation::Shape,
     djvu_document::{DjVuBookmark, DjVuDocument, DjVuPage, DocError},
     djvu_render::{self, RenderOptions},
-    export_common::{PageRun, export_pages},
     export_control::{ExportObserver, NoOpObserver},
+    export_job::{ExportJob, PageSink, PageSize},
     info::Rotation,
     render_size::RenderSize,
     text::Rect,
@@ -293,54 +293,90 @@ fn djvu_to_pdf_impl<W: std::io::Write>(
     let font_id = w.alloc_id(); // 3
     add_text_font(&mut w, font_id)?;
 
-    let page_count = doc.page_count();
-
-    // #629: each page renders on a cold clone so its decode caches die with
-    // it — the export never revisits a page, and caching on the document made
-    // peak RSS grow O(pages). PdfWriter is not Send, so only rendering runs in
-    // parallel; objects are emitted in page order.
-    let pages: Vec<usize> = (0..page_count).collect();
-    let mut page_obj_ids = Vec::with_capacity(page_count);
-    let run = export_pages(
-        &pages,
+    // PdfWriter is not Send, so only rendering runs in parallel; objects are
+    // emitted in page order.
+    let job = ExportJob::new(doc, None, PageSize::DpiNoUpscale(opts.output_dpi));
+    job.run(
         observer,
-        |i| render_page_data(&doc.page(i)?.clone(), opts),
-        |_, rendered| {
-            page_obj_ids.push(emit_page_objects(&mut w, rendered, pages_id, font_id)?);
-            Ok(())
+        |page| render_page_data(&page.page, page.size, opts),
+        PdfSink {
+            w,
+            doc,
+            catalog_id,
+            pages_id,
+            font_id,
+            page_obj_ids: Vec::with_capacity(job.page_count()),
         },
-    )?;
-    if run == PageRun::Cancelled {
-        return Err(PdfError::Cancelled);
+    )
+}
+
+/// The serial half of the PDF writer: the objects of each page, then the
+/// outline, the page tree, the catalog and the cross-reference table.
+struct PdfSink<'a, W: std::io::Write> {
+    w: PdfWriter<W>,
+    doc: &'a DjVuDocument,
+    catalog_id: usize,
+    pages_id: usize,
+    font_id: usize,
+    /// Object id of each written page, in page order.
+    page_obj_ids: Vec<usize>,
+}
+
+impl<W: std::io::Write> PageSink for PdfSink<'_, W> {
+    type Page = RenderedPage;
+    type Output = ();
+    type Error = PdfError;
+
+    fn write_page(&mut self, _position: usize, rendered: RenderedPage) -> Result<(), PdfError> {
+        let id = emit_page_objects(&mut self.w, rendered, self.pages_id, self.font_id)?;
+        self.page_obj_ids.push(id);
+        Ok(())
     }
 
-    // Build outline from bookmarks
-    let names = crate::export_common::PageNames::from_document(doc);
-    let outline_id = build_outline(&mut w, doc.bookmarks(), &page_obj_ids, &names)?;
+    fn finish(self) -> Result<(), PdfError> {
+        let Self {
+            mut w,
+            doc,
+            catalog_id,
+            pages_id,
+            page_obj_ids,
+            ..
+        } = self;
 
-    // Pages object
-    let kids = page_obj_ids
-        .iter()
-        .map(|id| format!("{id} 0 R"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let n = page_obj_ids.len();
-    w.add_obj(
-        pages_id,
-        format!("<< /Type /Pages /Kids [{kids}] /Count {n} >>").into_bytes(),
-    )?;
+        // Build outline from bookmarks
+        let names = crate::export_common::PageNames::from_document(doc);
+        let outline_id = build_outline(&mut w, doc.bookmarks(), &page_obj_ids, &names)?;
 
-    // Catalog
-    let outline_ref = match outline_id {
-        Some(oid) => format!(" /Outlines {oid} 0 R /PageMode /UseOutlines"),
-        None => String::new(),
-    };
-    w.add_obj(
-        catalog_id,
-        format!("<< /Type /Catalog /Pages {pages_id} 0 R{outline_ref} >>").into_bytes(),
-    )?;
+        // Pages object
+        let kids = page_obj_ids
+            .iter()
+            .map(|id| format!("{id} 0 R"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let n = page_obj_ids.len();
+        w.add_obj(
+            pages_id,
+            format!("<< /Type /Pages /Kids [{kids}] /Count {n} >>").into_bytes(),
+        )?;
 
-    w.finish()
+        // Catalog
+        let outline_ref = match outline_id {
+            Some(oid) => format!(" /Outlines {oid} 0 R /PageMode /UseOutlines"),
+            None => String::new(),
+        };
+        w.add_obj(
+            catalog_id,
+            format!("<< /Type /Catalog /Pages {pages_id} 0 R{outline_ref} >>").into_bytes(),
+        )?;
+
+        w.finish()
+    }
+
+    /// The sink keeps the objects written so far, without a cross-reference
+    /// table: it is not a readable PDF.
+    fn cancel(self) -> PdfError {
+        PdfError::Cancelled
+    }
 }
 
 #[cfg(test)]

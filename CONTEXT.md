@@ -73,3 +73,13 @@ size of the returned pixmap and the size a caller asks for (DPI, fit, exact).
 The `render_size` module is the one place that turns a display-size request
 into a native buffer size.
 _Avoid_: output size, effective size
+
+### Export
+
+**Export job**:
+One run that turns a document into one output file (PDF, EPUB, CBZ or TIFF):
+the ordered list of pages to write, the rule that gives each page its pixel
+size, and the cancel procedure. The four writers differ only in how they put
+a finished page into their file.
+_Avoid_: conversion, export pipeline, batch (a batch is a group of pages
+rendered together inside one job)
