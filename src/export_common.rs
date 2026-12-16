@@ -27,7 +27,7 @@
 //! [`RenderOptions::can_stream`](crate::djvu_render::RenderOptions::can_stream)
 //! in the render module, where callers ask instead of re-deriving the rule.
 
-use crate::annotation::{Rect as AnnotRect, Shape};
+use crate::annotation::{AreaRect, Shape};
 use crate::djvu_document::{DjVuDocument, DjVuPage};
 use crate::export_control::ExportObserver;
 use crate::text::{Rect, TextLayer, TextZone, TextZoneKind};
@@ -371,7 +371,7 @@ pub(crate) fn word_spans(layer: &TextLayer) -> Vec<WordSpan<'_>> {
 /// exporter paths, so std-only builds compile it unused.
 #[allow(dead_code)]
 pub(crate) fn flip_y_bottom(total_h: u32, y: u32, height: u32) -> u32 {
-    total_h.saturating_sub(y + height)
+    total_h.saturating_sub(y.saturating_add(height))
 }
 
 /// Bounding box of an annotation [`Shape`] in DjVu pixel space (bottom-left
@@ -388,6 +388,11 @@ pub(crate) fn flip_y_bottom(total_h: u32, y: u32, height: u32) -> u32 {
 /// `None`. Centralizing the fold resolves that divergence (both now skip it)
 /// and lets the projection be unit-tested without emitting a document.
 ///
+/// The origin is signed (a maparea may start outside the page), so the box can
+/// reach past `i32::MAX`. Callers add `x + width` in `i64`, never in `i32`.
+/// `abs_diff` gives the exact size of a polygon or line whose points span the
+/// whole `i32` range.
+///
 /// Exporters add only their own unit conversion: PDF maps each edge to points
 /// with no flip (it shares DjVu's bottom-left origin), EPUB scales to
 /// percentages and flips to CSS top-left via [`flip_y_bottom`].
@@ -395,7 +400,7 @@ pub(crate) fn flip_y_bottom(total_h: u32, y: u32, height: u32) -> u32 {
 /// `#[allow(dead_code)]`: the only callers are the `pdf`/`epub`-gated
 /// exporters, so builds without either feature compile it unused.
 #[allow(dead_code)]
-pub(crate) fn shape_bbox(shape: &Shape) -> Option<AnnotRect> {
+pub(crate) fn shape_bbox(shape: &Shape) -> Option<AreaRect> {
     let (x, y, width, height) = match shape {
         Shape::Rect(r) | Shape::Oval(r) | Shape::Text(r) => (r.x, r.y, r.width, r.height),
         Shape::Poly(points) => {
@@ -405,20 +410,20 @@ pub(crate) fn shape_bbox(shape: &Shape) -> Option<AnnotRect> {
                     .fold((fx, fy, fx, fy), |(mnx, mny, mxx, mxy), &(px, py)| {
                         (mnx.min(px), mny.min(py), mxx.max(px), mxy.max(py))
                     });
-            (min_x, min_y, max_x - min_x, max_y - min_y)
+            (min_x, min_y, max_x.abs_diff(min_x), max_y.abs_diff(min_y))
         }
         Shape::Line(x1, y1, x2, y2) => {
             let min_x = (*x1).min(*x2);
             let min_y = (*y1).min(*y2);
             let max_x = (*x1).max(*x2);
             let max_y = (*y1).max(*y2);
-            (min_x, min_y, max_x - min_x, max_y - min_y)
+            (min_x, min_y, max_x.abs_diff(min_x), max_y.abs_diff(min_y))
         }
     };
     if width == 0 || height == 0 {
         return None;
     }
-    Some(AnnotRect {
+    Some(AreaRect {
         x,
         y,
         width,
@@ -648,8 +653,8 @@ mod tests {
         assert_eq!(flip_y_bottom(15, 10, 20), 0);
     }
 
-    fn arect(x: u32, y: u32, width: u32, height: u32) -> AnnotRect {
-        AnnotRect {
+    fn arect(x: i32, y: i32, width: u32, height: u32) -> AreaRect {
+        AreaRect {
             x,
             y,
             width,
@@ -712,6 +717,32 @@ mod tests {
         // Horizontal (zero height) and vertical (zero width) lines enclose no area.
         assert!(shape_bbox(&Shape::Line(2, 5, 20, 5)).is_none());
         assert!(shape_bbox(&Shape::Line(5, 2, 5, 20)).is_none());
+    }
+
+    #[test]
+    fn shape_bbox_signed_origin_and_full_i32_span() {
+        // A negative origin is kept as is.
+        assert_eq!(
+            shape_bbox(&Shape::Rect(arect(-4, -6, 10, 20))),
+            Some(arect(-4, -6, 10, 20))
+        );
+        // Points that span the whole `i32` range give the exact `u32` size,
+        // with no overflow.
+        let s = Shape::Poly(vec![(i32::MIN, i32::MIN), (i32::MAX, i32::MAX)]);
+        assert_eq!(
+            shape_bbox(&s),
+            Some(arect(i32::MIN, i32::MIN, u32::MAX, u32::MAX))
+        );
+        let l = Shape::Line(i32::MAX, i32::MIN, i32::MIN, i32::MAX);
+        assert_eq!(
+            shape_bbox(&l),
+            Some(arect(i32::MIN, i32::MIN, u32::MAX, u32::MAX))
+        );
+    }
+
+    #[test]
+    fn flip_y_bottom_does_not_overflow() {
+        assert_eq!(flip_y_bottom(100, u32::MAX, 5), 0);
     }
 
     // ── PageNames ────────────────────────────────────────────────────────────

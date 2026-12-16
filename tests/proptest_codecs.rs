@@ -9,7 +9,7 @@
 use djvu_rs::Bitmap;
 use djvu_rs::Pixmap;
 use djvu_rs::annotation::{
-    Annotation, Border, Color, Highlight, MapArea, Rect, Shape, encode_annotations,
+    Annotation, AreaRect, Border, Color, Highlight, MapArea, Shape, encode_annotations,
     encode_annotations_bzz, parse_annotations,
 };
 use djvu_rs::bzz::bzz_decode;
@@ -212,12 +212,14 @@ fn arb_color() -> impl Strategy<Value = Color> {
     (any::<u8>(), any::<u8>(), any::<u8>()).prop_map(|(r, g, b)| Color { r, g, b })
 }
 
-fn arb_rect() -> impl Strategy<Value = Rect> {
-    (0u32..10000, 0u32..10000, 1u32..5000, 1u32..5000).prop_map(|(x, y, width, height)| Rect {
-        x,
-        y,
-        width,
-        height,
+fn arb_rect() -> impl Strategy<Value = AreaRect> {
+    (-5000i32..10000, -5000i32..10000, 1u32..5000, 1u32..5000).prop_map(|(x, y, width, height)| {
+        AreaRect {
+            x,
+            y,
+            width,
+            height,
+        }
     })
 }
 
@@ -226,9 +228,14 @@ fn arb_shape() -> impl Strategy<Value = Shape> {
         arb_rect().prop_map(Shape::Rect),
         arb_rect().prop_map(Shape::Oval),
         arb_rect().prop_map(Shape::Text),
-        (0u32..10000, 0u32..10000, 0u32..10000, 0u32..10000)
+        (
+            -5000i32..10000,
+            -5000i32..10000,
+            -5000i32..10000,
+            -5000i32..10000
+        )
             .prop_map(|(a, b, c, d)| Shape::Line(a, b, c, d)),
-        prop::collection::vec((0u32..10000, 0u32..10000), 3..=8).prop_map(Shape::Poly),
+        prop::collection::vec((-5000i32..10000, -5000i32..10000), 3..=8).prop_map(Shape::Poly),
     ]
 }
 

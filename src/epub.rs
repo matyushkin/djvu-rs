@@ -786,11 +786,23 @@ body { margin: 0; padding: 0; }
 /// scale it.
 fn map_area_to_css(ma: &MapArea, frame: PageFrame) -> Option<(f32, f32, f32, f32)> {
     let rect = crate::export_common::shape_bbox(&ma.shape)?;
+    // The origin is signed: an area may start left of or below the page. Clip
+    // that part away (in `i64`, so `x + width` cannot overflow), because the
+    // overlay is a percentage box inside the page image. An area that lies
+    // wholly outside the page gives no link.
+    let (x0, y0) = (i64::from(rect.x).max(0), i64::from(rect.y).max(0));
+    let x1 = i64::from(rect.x) + i64::from(rect.width);
+    let y1 = i64::from(rect.y) + i64::from(rect.height);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let clip = |v: i64| u32::try_from(v).unwrap_or(u32::MAX);
+    let (y, height) = (clip(y0), clip(y1 - y0));
     let top_left = Rect {
-        x: rect.x,
-        y: crate::export_common::flip_y_bottom(frame.height, rect.y, rect.height),
-        width: rect.width,
-        height: rect.height,
+        x: clip(x0),
+        y: crate::export_common::flip_y_bottom(frame.height, y, height),
+        width: clip(x1 - x0),
+        height,
     };
     frame.to_css(&top_left)
 }
@@ -1289,6 +1301,40 @@ mod tests {
             width,
             height,
         }
+    }
+
+    /// A maparea may start outside the page (negative origin). The overlay
+    /// clips to the page, and an area wholly outside gives no link. No input
+    /// may overflow or panic.
+    #[test]
+    fn map_area_to_css_clips_negative_origin() {
+        use crate::annotation::{AreaRect, MapArea, Shape};
+        let area = |x, y, width, height| {
+            MapArea::new(Shape::Rect(AreaRect {
+                x,
+                y,
+                width,
+                height,
+            }))
+        };
+        // Box x -100..100, y -200..300 on an 800 x 1000 page: the visible part
+        // is x 0..100, y 0..300, which sits 700 px below the CSS top.
+        let (x, y, w, h) = map_area_to_css(&area(-100, -200, 200, 500), UPRIGHT_800X1000).unwrap();
+        assert!((x - 0.0).abs() < 1e-4 && (w - 12.5).abs() < 1e-4, "{x} {w}");
+        assert!(
+            (y - 70.0).abs() < 1e-4 && (h - 30.0).abs() < 1e-4,
+            "{y} {h}"
+        );
+        // Wholly left of the page, wholly below it.
+        assert!(map_area_to_css(&area(-500, 0, 100, 100), UPRIGHT_800X1000).is_none());
+        assert!(map_area_to_css(&area(0, -500, 100, 100), UPRIGHT_800X1000).is_none());
+        // Extreme values do not overflow.
+        let huge = area(i32::MAX, i32::MIN, u32::MAX, u32::MAX);
+        let _ = map_area_to_css(&huge, UPRIGHT_800X1000);
+        let _ = map_area_to_css(
+            &area(i32::MIN, i32::MAX, u32::MAX, u32::MAX),
+            UPRIGHT_800X1000,
+        );
     }
 
     /// Text rects are top-left origin already: a word at the top of the

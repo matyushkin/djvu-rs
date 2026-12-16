@@ -193,9 +193,9 @@ fn color(cur: &mut Cursor<'_>) -> Color {
 }
 
 fn shape(cur: &mut Cursor<'_>) -> Shape {
-    let rect = djvu_rs::annotation::Rect {
-        x: cur.next(3000),
-        y: cur.next(3000),
+    let rect = djvu_rs::annotation::AreaRect {
+        x: cur.next(3000) as i32 - 500,
+        y: cur.next(3000) as i32 - 500,
         width: 1 + cur.next(1000),
         height: 1 + cur.next(1000),
     };
@@ -204,14 +204,14 @@ fn shape(cur: &mut Cursor<'_>) -> Shape {
         1 => Shape::Oval(rect),
         2 => Shape::Text(rect),
         3 => Shape::Line(
-            cur.next(3000),
-            cur.next(3000),
-            cur.next(3000),
-            cur.next(3000),
+            cur.next(3000) as i32 - 500,
+            cur.next(3000) as i32 - 500,
+            cur.next(3000) as i32 - 500,
+            cur.next(3000) as i32 - 500,
         ),
         _ => Shape::Poly(
             (0..3 + cur.next(6))
-                .map(|_| (cur.next(3000), cur.next(3000)))
+                .map(|_| (cur.next(3000) as i32 - 500, cur.next(3000) as i32 - 500))
                 .collect(),
         ),
     }

@@ -125,7 +125,8 @@ class Color(TypedDict):
 
 class Rect(TypedDict):
     """A rectangle: DjVu coordinates (bottom-left origin) in annotations,
-    top-left origin in text layers."""
+    top-left origin in text layers. In annotations `x` and `y` can be
+    negative; `width` and `height` cannot."""
 
     x: int
     y: int

@@ -1043,7 +1043,7 @@ fn single_page_metadata_joins_page_annotations() {
         url: "https://example.org".into(),
         target: None,
         description: String::new(),
-        shape: crate::annotation::Shape::Rect(crate::annotation::Rect {
+        shape: crate::annotation::Shape::Rect(crate::annotation::AreaRect {
             x: 1,
             y: 2,
             width: 30,

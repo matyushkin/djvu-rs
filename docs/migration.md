@@ -29,7 +29,7 @@ API, so a requirement of `djvu-rs = "1"` selects every later `1.x` release.
 | [0.38.0](#0380) | renders pages that carry a rotation, uses `render_into` or `render_region`, writes metadata, exports PDF, or matches on `DjvmError` |
 | [0.45.0](#0450) | builds with Rust older than 1.89 |
 | [0.46.0](#0460) | enables the feature `ocr-neural` or `ocr-neural-candle`, or runs `djvu ocr --backend candle` |
-| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature; calls `semantic_diff`; matches on `MutError::ComponentResolve` or `ComponentMalformed`, passes a resolver to `from_indirect_resolved`, or returns the error of a `png_io` function as `Box<dyn Error>` |
+| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature; calls `semantic_diff`; matches on `MutError::ComponentResolve` or `ComponentMalformed`, passes a resolver to `from_indirect_resolved`, or returns the error of a `png_io` function as `Box<dyn Error>`; names `annotation::Rect`, or reads the coordinates of a `Shape` or `AreaRect` as `u32` |
 
 The calls below did not change between 0.30 and 0.45. Code that uses nothing
 else compiles after the version bump alone:
@@ -1717,14 +1717,14 @@ public. `AlignedRefine` has a `Default` (the settings of
 Before:
 
 ```rust,compile_fail
-use djvu_rs::annotation::{Annotation, MapArea, Rect, Shape};
+use djvu_rs::annotation::{Annotation, AreaRect, MapArea, Shape};
 
 fn link() -> MapArea {
     MapArea {
         url: "#12".to_string(),
         target: None,
         description: String::new(),
-        shape: Shape::Rect(Rect { x: 10, y: 10, width: 200, height: 40 }),
+        shape: Shape::Rect(AreaRect { x: 10, y: 10, width: 200, height: 40 }),
         border: None,
         highlight: None,
         extra: Vec::new(),
@@ -1739,10 +1739,10 @@ fn zoomed() -> Annotation {
 After:
 
 ```rust
-use djvu_rs::annotation::{Annotation, MapArea, Rect, Shape};
+use djvu_rs::annotation::{Annotation, AreaRect, MapArea, Shape};
 
 fn link() -> MapArea {
-    MapArea::new(Shape::Rect(Rect { x: 10, y: 10, width: 200, height: 40 }))
+    MapArea::new(Shape::Rect(AreaRect { x: 10, y: 10, width: 200, height: 40 }))
         .with_url("#12".to_string())
 }
 
@@ -1996,6 +1996,69 @@ The result still lists the planes in canonical order, each at most once.
 The `djvu diff` command accepts the same plane names and prints them the same
 way, in text and in JSON. `djvu diff --plane layout` used to compare nothing
 and exit with 0. It now fails with exit code 2 and lists the known names.
+
+### `annotation::Rect` is `AreaRect` and its origin is signed
+
+`annotation::Rect` and `text::Rect` had the same name and opposite `y` axes:
+the annotation rectangle starts at the bottom-left corner, the text rectangle
+at the top-left. The annotation type is now `annotation::AreaRect`, and its
+`x` and `y` are `i32`. DjVuLibre stores maparea coordinates as signed
+integers, so a file can hold a negative one, and a `u32` could not.
+`text::Rect` does not change.
+
+| Before | After |
+|--------|-------|
+| `annotation::Rect` | `annotation::AreaRect` (no alias for the old name) |
+| `Rect { x: u32, y: u32, width: u32, height: u32 }` | `AreaRect { x: i32, y: i32, width: u32, height: u32 }` |
+| `Shape::Line(u32, u32, u32, u32)` | `Shape::Line(i32, i32, i32, i32)` |
+| `Shape::Poly(Vec<(u32, u32)>)` | `Shape::Poly(Vec<(i32, i32)>)` |
+
+`width` and `height` stay `u32`. The serde field names did not change, only
+the number type. In the Python package and in JSON, a negative `x` or `y`
+now comes through as a negative number.
+
+The parser changed with the type. A negative `x` or `y` (and a negative point
+of a `line` or `poly`) in an `ANTa` or `ANTz` chunk used to fail the whole
+annotation parse with `AnnotationError::InvalidNumber`. It now reads into the
+signed field. A value outside `i32`, and a negative width or height, still
+fail with the same error. `encode_annotations` writes a negative coordinate
+as a plain signed number, and `parse_annotations` reads it back.
+
+Code that does arithmetic on these fields needs a wider type for a sum of
+a signed origin and an unsigned size: add them in `i64`.
+
+Before:
+
+```rust,compile_fail
+use djvu_rs::annotation::{MapArea, Rect, Shape};
+
+fn link() -> MapArea {
+    MapArea::new(Shape::Rect(Rect { x: 10, y: 10, width: 200, height: 40 }))
+}
+
+fn right_edge(r: &Rect) -> u32 {
+    r.x + r.width
+}
+```
+
+After:
+
+```rust
+use djvu_rs::annotation::{AreaRect, MapArea, Shape};
+
+fn link() -> MapArea {
+    MapArea::new(Shape::Rect(AreaRect { x: 10, y: 10, width: 200, height: 40 }))
+}
+
+fn right_edge(r: &AreaRect) -> i64 {
+    i64::from(r.x) + i64::from(r.width)
+}
+# let _ = (link, right_edge);
+```
+
+The PDF writer keeps a link that starts at a negative coordinate: PDF allows
+it. The EPUB writer clips the link to the page and drops a link that lies
+wholly outside it.
 
 ## Fixes that change results
 

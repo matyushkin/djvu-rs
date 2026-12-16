@@ -185,9 +185,9 @@ fn rand_color(rng: &mut Lcg) -> Color {
 }
 
 fn rand_shape(rng: &mut Lcg) -> Shape {
-    let rect = djvu_rs::annotation::Rect {
-        x: rng.next(3000),
-        y: rng.next(3000),
+    let rect = djvu_rs::annotation::AreaRect {
+        x: rng.next(3000) as i32 - 500,
+        y: rng.next(3000) as i32 - 500,
         width: 1 + rng.next(1000),
         height: 1 + rng.next(1000),
     };
@@ -196,14 +196,14 @@ fn rand_shape(rng: &mut Lcg) -> Shape {
         1 => Shape::Oval(rect),
         2 => Shape::Text(rect),
         3 => Shape::Line(
-            rng.next(3000),
-            rng.next(3000),
-            rng.next(3000),
-            rng.next(3000),
+            rng.next(3000) as i32 - 500,
+            rng.next(3000) as i32 - 500,
+            rng.next(3000) as i32 - 500,
+            rng.next(3000) as i32 - 500,
         ),
         _ => Shape::Poly(
             (0..3 + rng.next(6))
-                .map(|_| (rng.next(3000), rng.next(3000)))
+                .map(|_| (rng.next(3000) as i32 - 500, rng.next(3000) as i32 - 500))
                 .collect(),
         ),
     }

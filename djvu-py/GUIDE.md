@@ -121,6 +121,7 @@ editor.set_metadata({'title': 'Atlas', 'extra': [('isbn', '978-0')]})
 
 # Annotations of page 0: a dict of page settings plus a list of map areas.
 # Annotation rectangles use DjVu coordinates (origin at the bottom left).
+# `x` and `y` may be negative; `width` and `height` may not.
 annotation, areas = editor.page_annotations(0) or ({}, [])
 areas.append({
     'url': 'https://example.org',

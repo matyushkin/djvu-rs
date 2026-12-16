@@ -105,7 +105,7 @@ should land. *Status* is filled in as pull requests merge.
 | G3 | DPI options differ across writers (`output_dpi`, `dpi`, TIFF `scale: f32`; `adaptive_raster` vs `adaptive`). | **Decided:** one name and one unit in all four writers. **Done:** `dpi: u32` in every writer; `0` is the file's resolution; no writer upscales; `adaptive_raster` in `EpubOptions`. |
 | G4 | `pub trait OcrBackend` has no `Send + Sync` supertraits; adding them later breaks implementors. | **Decided:** `OcrBackend: Send + Sync`. **Done** (#1064): the bound is on the trait and documented there. |
 | G5 | `AsyncComponentResolver::resolve` returns a future with no `Send` bound. | **Decided:** `+ Send`. |
-| G6 | `annotation::Rect` (bottom-left origin) and `text::Rect` (top-left) share a name; coordinates are `u32`, DjVuLibre uses signed. | Rename `annotation::Rect`; `i32`. |
+| G6 | `annotation::Rect` (bottom-left origin) and `text::Rect` (top-left) share a name; coordinates are `u32`, DjVuLibre uses signed. | Rename `annotation::Rect`; `i32`. **Done** (#1068): `annotation::AreaRect`, with no alias for the old name. `x` and `y` of the rectangle, and every point of `Shape::Line` and `Shape::Poly`, are `i32`; `width` and `height` stay `u32`. The parser reads a negative coordinate (it was an error). The PDF and EPUB link writers add in `i64`. |
 | G7 | Annotation fields as strings (`Border::style`, `mode`), page annotations as a `(Annotation, Vec<MapArea>)` tuple. | Keep strings, document them as the contract; leave the tuple. |
 | G8 | `OptimizationPlan` and `OptimizationReport` have identical fields. | Merge. |
 | G9 | Legacy `Document`/`Page` next to `DjVuDocument`/`DjVuPage`. | Keep both: dependents use `Document::open`. Document `Document` as the facade. Fixing B1 is enough. |
