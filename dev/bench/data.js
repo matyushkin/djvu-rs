@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797414190990,
+  "lastUpdate": 1797415856295,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28840,6 +28840,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 34430000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "27ff07cdf9b965b4f353a88f212f5f901e36f58c",
+          "message": "feat(cli,python): opt-in permissive render for damaged pages (#1055)\n\nStrict stays the default in the CLI and Python, where a conversion must\nnot turn a damaged page into a partial image without being asked. A\ncaller who wants the best available image now has a way to ask:\n\n- `djvu render --permissive` renders composite PNG output (one page or\n  --all) with RenderOptions.permissive. Without the flag nothing changes.\n  The flag is refused, with a message naming the combination and no file\n  written, with --format pdf|epub|cbz and with a single --layer: those\n  writers have no best-effort mode. With the `parallel` feature, --all\n  --permissive takes the sequential path, because\n  render_pages_parallel has no permissive option.\n- `Page.render(..., permissive=False)` in Python: keyword-only; True\n  returns a best-effort image where False raises DecodeError. Stub and\n  guide updated.\n\ndocs/cli.md and djvu-py/GUIDE.md record the behaviour per channel: CLI\nand Python are strict by default with an opt-in; WebAssembly and the C\nFFI stay permissive by default because they feed viewers.\n\nCloses #1051",
+          "timestamp": "2026-12-16T11:41:36+02:00",
+          "tree_id": "2524b6e876eb015e4c3aae243393ec01515a5568",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/27ff07cdf9b965b4f353a88f212f5f901e36f58c"
+        },
+        "date": 1797415853698,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 133000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6976000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45118000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 43291000,
             "range": "± 0",
             "unit": "ns/iter"
           }
