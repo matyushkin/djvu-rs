@@ -8,6 +8,12 @@ cannot drift from the public API.
 Feature flags are listed in the [README](../README.md#feature-flags); enable
 one with `djvu-rs = { version = "…", features = ["…"] }`.
 
+Two document types exist, and both are stable in 1.x. `Document` and `Page` are
+the simple facade: open a file, count pages, render a page. `DjVuDocument` and
+`DjVuPage` are the full interface: every layer and chunk, the render requests,
+export, editing and async loading. The examples below use `DjVuDocument`;
+`Document::inner` returns the `DjVuDocument` behind a `Document`.
+
 ## Export
 
 ### TIFF export

@@ -35,7 +35,8 @@ The default surface. Stable items follow SemVer: a breaking change to their
 signature, behavior, or error contract requires a major release. This
 includes:
 
-- `Document`, `Page`, and the crate-root re-exports of the document model
+- `Document` and `Page` (the simple facade), and the crate-root re-exports of
+  the document model, the full interface
   (`DjVuDocument`, `DjVuPage`, `DjVuBookmark`, `PageInfo`, `Rotation`,
   `ComponentId`, `ComponentKind`, …).
 - The error hierarchy (`Error`, `IffError`, `Jb2Error`, `Iw44Error`,
@@ -354,6 +355,7 @@ regression there is a breaking change and fails CI.
 | `RenderOptions`, `TextLayer`, `Annotation`, metadata types | ✓ | ✓ | Plain data. |
 | Error types, and the `Box<dyn Error + Send + Sync>` that `png_io` returns | ✓ | ✓ | Errors cross thread boundaries, for example out of `spawn_blocking`. A source inside an error is boxed as `dyn Error + Send + Sync`. |
 | `LazyDocument<R>` (async) | ✓/✓ **iff** `R: Send`/`Sync` | conditional | Thread-safety is inherited from the caller-supplied reader `R`. |
+| `AsyncComponentResolver::resolve` future | not required | n/a | The trait has no `Send` bound, because the browser resolver awaits a JavaScript promise, which is not `Send`. A concrete resolver whose future is `Send` gives a `Send` `LazyIndirectDocument::page_async` future; otherwise run it on one thread (`LocalSet`). |
 
 **Async guidance.** CPU-bound IW44/JB2 decode and render is synchronous and
 must run on a blocking pool (`tokio::task::spawn_blocking`), not on a runtime

@@ -653,6 +653,10 @@ impl DjVuPage {
     /// Parse the annotation layer from ANTz (BZZ-compressed) or ANTa (plain) chunks.
     ///
     /// Returns `Ok(None)` if the page has no annotation chunk.
+    ///
+    /// The pair holds the page-level [`Annotation`] (background, zoom, mode,
+    /// other forms) and the page's [`MapArea`]s (links and highlights), in
+    /// source order.
     pub fn annotations(&self) -> Result<Option<(Annotation, Vec<MapArea>)>, DocError> {
         Ok(self.annotations_shared()?.map(|arc| (*arc).clone()))
     }
