@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797377266158,
+  "lastUpdate": 1797412769492,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28744,6 +28744,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 38569000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d94cecf01b496277471897ba7c3c5277ff8e22a6",
+          "message": "fix(render): return an error instead of panicking on an oversize pixmap (#1052)\n\nA render that builds a Pixmap is capped at Pixmap::MAX_PIXELS (64 MP), below\nthe 512 MP default render limit. Pixmap::white returned an empty 0x0 pixmap\nfor a refused size, and the compositor then indexed into the empty buffer,\nso render_pixmap, a rotated CBZ export, a region and the like panicked for\nsizes between 64 and 512 MP.\n\nRenderRequest::pixmap and the tiled region renderer now check the pixmap\nceiling before decoding anything and return RenderError::ResourceLimit\n(RenderOutputPixels, limit Pixmap::MAX_PIXELS), the error a refused pixmap\nalready maps to. The allocation sites on the pixmap path (Composite::pixmap,\nwhite_crop, display_region, the tiled region pixmap) are fallible too, which\ncovers the anti-aliased window that is twice the region. The streaming\noutputs (rows, write_rgba) keep the render limit alone.",
+          "timestamp": "2026-12-16T10:56:52+02:00",
+          "tree_id": "164e5ed35b34f60eae48d9802bb0cfd598b17342",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/d94cecf01b496277471897ba7c3c5277ff8e22a6"
+        },
+        "date": 1797412767290,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 110000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6249000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40635000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 38980000,
             "range": "± 0",
             "unit": "ns/iter"
           }
