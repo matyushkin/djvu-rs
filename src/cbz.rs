@@ -516,6 +516,30 @@ mod tests {
         ));
     }
 
+    /// A rotated export builds the whole page as a pixmap, which holds at
+    /// most `Pixmap::MAX_PIXELS`. At 300 dpi this 6780x9148 page is 86 MP: the
+    /// export reports the render-output limit, before decoding anything,
+    /// instead of panicking. (The unrotated export streams rows and has no such
+    /// ceiling; `rows_above_pixmap_ceiling_still_stream` covers that path.)
+    #[test]
+    fn cbz_rotated_export_above_pixmap_ceiling_is_a_limit_error() {
+        let doc = load_doc("big-scanned-page.djvu");
+        let rotated = CbzOptions::default()
+            .with_dpi(300)
+            .with_rotation(UserRotation::Rot180);
+        match djvu_to_cbz(&doc, &rotated) {
+            Err(CbzError::Render(RenderError::ResourceLimit(x))) => {
+                assert_eq!(
+                    x.axis,
+                    crate::resource_limits::ResourceLimitAxis::RenderOutputPixels
+                );
+                assert_eq!(x.limit, crate::pixmap::Pixmap::MAX_PIXELS as u64);
+                assert!(x.found > x.limit);
+            }
+            other => panic!("expected a render-output limit error, got {other:?}"),
+        }
+    }
+
     /// Page subset and rotation options are honoured.
     #[test]
     fn cbz_page_subset_and_rotation() {

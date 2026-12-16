@@ -390,6 +390,14 @@ of ceilings lives in [`../SECURITY.md`](../SECURITY.md#decode-time-resource-ceil
 | Pixmap pixels | 64 MP | `MAX_PIXELS` |
 | Render output pixels | 512 MP | [`DEFAULT_MAX_RENDER_PIXELS`](../src/resource_limits.rs) |
 
+The two pixel ceilings stack. A render that returns a `Pixmap` (`render_pixmap`,
+`RenderRequest::pixmap`, a region, a tile) must fit both: an output over 64 MP
+fails with `RenderError::ResourceLimit` (axis `RenderOutputPixels`, limit
+`Pixmap::MAX_PIXELS`) before any layer is decoded, even when
+`max_render_pixels` allows more. The streaming outputs, `RenderRequest::rows`
+and `write_rgba`, build no pixmap and answer to the render ceiling alone, so
+they render a page between 64 MP and 512 MP.
+
 **Configurable budgets.** Callers may supply a [`ResourceLimits`](../src/resource_limits.rs)
 budget via [`ParseOptions::limits`](../src/resource_limits.rs) on
 [`DjVuDocument::parse_with_options`](../src/djvu_document/document.rs) /

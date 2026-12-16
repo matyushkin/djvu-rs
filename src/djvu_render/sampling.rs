@@ -652,8 +652,17 @@ pub(super) fn aa_downscale(pm: &Pixmap) -> Pixmap {
 
 /// `window` of a page whose pixels from `origin` on are `src`, white where
 /// the window leaves `src`.
-pub(super) fn white_crop(src: &Pixmap, origin: (u32, u32), window: RenderRect) -> Pixmap {
-    let mut pm = Pixmap::white(window.width, window.height);
+///
+/// # Errors
+///
+/// [`RenderError::ResourceLimit`] or [`RenderError::InvalidDimensions`] when
+/// `window` is a size no pixmap holds.
+pub(super) fn white_crop(
+    src: &Pixmap,
+    origin: (u32, u32),
+    window: RenderRect,
+) -> Result<Pixmap, RenderError> {
+    let mut pm = Pixmap::try_white(window.width, window.height)?;
     let x0 = window.x.max(origin.0);
     let y0 = window.y.max(origin.1);
     let x1 = window
@@ -665,7 +674,7 @@ pub(super) fn white_crop(src: &Pixmap, origin: (u32, u32), window: RenderRect) -
         .saturating_add(window.height)
         .min(origin.1.saturating_add(src.height));
     if x1 <= x0 || y1 <= y0 {
-        return pm;
+        return Ok(pm);
     }
     let row = (x1 - x0) as usize * 4;
     for y in y0..y1 {
@@ -674,5 +683,5 @@ pub(super) fn white_crop(src: &Pixmap, origin: (u32, u32), window: RenderRect) -
             ((y - window.y) as usize * window.width as usize + (x0 - window.x) as usize) * 4;
         pm.data[dst_at..dst_at + row].copy_from_slice(&src.data[src_at..src_at + row]);
     }
-    pm
+    Ok(pm)
 }

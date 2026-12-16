@@ -143,8 +143,14 @@ impl<'p> Composite<'p> {
     }
 
     /// Composite `window` into a new pixmap, white where it leaves the canvas.
+    ///
+    /// # Errors
+    ///
+    /// A `window` over [`Pixmap::MAX_PIXELS`] is refused before any pixel is
+    /// composited ([`RenderError::ResourceLimit`]), not rendered into an
+    /// empty buffer.
     pub(super) fn pixmap(&self, window: RenderRect) -> Result<Pixmap, RenderError> {
-        let mut pm = Pixmap::white(window.width, window.height);
+        let mut pm = Pixmap::try_white(window.width, window.height)?;
         self.write(window, &mut pm.data)?;
         Ok(pm)
     }
@@ -214,7 +220,7 @@ impl<'p> Composite<'p> {
             let x1 = window.x.saturating_add(window.width).min(full.0);
             let y1 = window.y.saturating_add(window.height).min(full.1);
             if x1 <= window.x || y1 <= window.y {
-                return Ok(Pixmap::white(window.width, window.height));
+                return Ok(Pixmap::try_white(window.width, window.height)?);
             }
             let on_page = RenderRect {
                 x: window.x,
@@ -223,7 +229,7 @@ impl<'p> Composite<'p> {
                 height: y1 - window.y,
             };
             if let Some(pm) = self.lanczos_window(None, on_page)? {
-                return Ok(white_crop(&pm, (window.x, window.y), window));
+                return white_crop(&pm, (window.x, window.y), window);
             }
         }
         if !aa_halves(self.page, &self.canvas) {
@@ -239,7 +245,7 @@ impl<'p> Composite<'p> {
         let x1 = window.x.saturating_add(window.width).min(w);
         let y1 = window.y.saturating_add(window.height).min(h);
         if x1 <= window.x || y1 <= window.y {
-            return Ok(Pixmap::white(window.width, window.height));
+            return Ok(Pixmap::try_white(window.width, window.height)?);
         }
         let (x, y) = (window.x * 2, window.y * 2);
         let doubled = RenderRect {
@@ -249,7 +255,7 @@ impl<'p> Composite<'p> {
             height: ((y1 - window.y) * 2).min(self.canvas.height - y),
         };
         let halved = aa_downscale(&self.pixmap(doubled)?);
-        Ok(white_crop(&halved, (window.x, window.y), window))
+        white_crop(&halved, (window.x, window.y), window)
     }
 
     /// The Lanczos-3 canvas: when the options ask for Lanczos-3 at a size
