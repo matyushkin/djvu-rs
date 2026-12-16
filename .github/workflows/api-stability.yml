@@ -19,7 +19,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces the run of a pull request. Each commit on `main`
+  # has its own group, so its run finishes: the check compares a commit with
+  # its parent, and the next commit does not repeat that comparison.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
