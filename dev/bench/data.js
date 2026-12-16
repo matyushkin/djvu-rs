@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797417285766,
+  "lastUpdate": 1797432608358,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -28936,6 +28936,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 39337000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "27acf92c49bb45a05f310f8333201650e79a8caf",
+          "message": "feat(api)!: one set of names and one dpi rule for the four export writers (#1059)\n\nThe PDF, EPUB, CBZ and TIFF writers named their entry points and their\nsize option in four different ways. They now share one set of names and\none rule for the output size.\n\nThe rule lives in the export job (`PageSize`): `dpi: u32`, where `0` is\nthe resolution stored in the file and a value above the page's own\nresolution also gives the page's own resolution. No writer upscales.\n\nBREAKING CHANGE: PDF entry points are renamed. `djvu_to_pdf(doc)` is now\n`djvu_to_pdf(doc, &PdfOptions)`; `djvu_to_pdf_with_options` is removed;\n`djvu_to_pdf_to_writer[_with_observer]` is now\n`djvu_to_pdf_writer[_with_observer]`; `djvu_to_pdf_to_async_writer` is\nnow `djvu_to_pdf_async_writer`.\n\nBREAKING CHANGE: `PdfOptions::output_dpi` and `with_output_dpi` are now\n`dpi` and `with_dpi`. `EpubOptions::adaptive` and `with_adaptive` are now\n`adaptive_raster` and `with_adaptive_raster`. The Python keyword\n`adaptive` does not change.\n\nBREAKING CHANGE: `TiffOptions::scale: f32` and `with_scale` are removed.\nUse `TiffOptions::dpi: u32` and `with_dpi` (default `0`, the old\n`scale = 1.0`). Convert with `dpi = round(scale * page dpi)`; a `scale`\nabove 1.0 has no replacement. `dpi` applies to color mode only; bilevel\nmode keeps the mask at the file's resolution. In Python, `to_tiff` and\n`write_tiff` take `dpi: int = 0` in place of `scale`; `scale=` raises\n`TypeError`.\n\nBREAKING CHANGE: `CbzOptions::dpi` and `EpubOptions::dpi` no longer\nupscale a page, and `dpi = 0` is the file's resolution instead of a page\nof 1 by 1 pixel.",
+          "timestamp": "2026-12-16T16:25:59+02:00",
+          "tree_id": "1e1443ee7cae2d6d74f25a034f20f66f196fccc0",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/27acf92c49bb45a05f310f8333201650e79a8caf"
+        },
+        "date": 1797432606422,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 143000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7470000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 47480000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45522000,
             "range": "± 0",
             "unit": "ns/iter"
           }
