@@ -135,6 +135,7 @@ mod compositor;
 mod jpeg;
 mod lanczos;
 mod options;
+mod oversize;
 mod permissive;
 mod pipeline;
 mod region;

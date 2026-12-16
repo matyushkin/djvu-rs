@@ -86,7 +86,9 @@ region is rotated once.
 ### Resource limits
 
 Each tile render is bounded by the same `max_render_pixels` check as any
-region render (limits inherited from the parent document at parse time).
+region render (limits inherited from the parent document at parse time), and
+by the 64 MP ceiling of one pixmap (`Pixmap::MAX_PIXELS`): a tile or region over
+it returns `RenderError::ResourceLimit`.
 
 ## Slice 2: cache budget, invalidation, prefetch
 

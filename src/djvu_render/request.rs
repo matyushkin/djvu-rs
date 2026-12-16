@@ -183,7 +183,13 @@ impl RenderRequest {
     /// # Errors
     ///
     /// - [`RenderError::InvalidDimensions`] for a zero-sized output;
-    /// - [`RenderError::ResourceLimit`] when the output is over the limit;
+    /// - [`RenderError::ResourceLimit`] when the output is over the render
+    ///   limit, or over [`Pixmap::MAX_PIXELS`] (64 megapixels), the most one
+    ///   pixmap holds. That ceiling is checked before any layer is decoded, on
+    ///   the canvas (the whole page before anti-aliasing halves it) or on the
+    ///   [`region`](Self::region). Render a larger page with
+    ///   [`rows`](Self::rows) or [`write_rgba`](Self::write_rgba), which
+    ///   build no pixmap;
     /// - [`RenderError::ChunkOutOfRange`] for a [`Quality::Step`] past the
     ///   last frame;
     /// - [`RenderError::NoBackground`] for a coarse render of a page without
@@ -193,6 +199,10 @@ impl RenderRequest {
     pub fn pixmap(&self, page: &DjVuPage) -> Result<Pixmap, RenderError> {
         let (w, h) = self.output_size();
         check_output_pixels(self.operation, page, self.limits, w, h)?;
+        // A pixmap holds at most `Pixmap::MAX_PIXELS`, below the render limit.
+        // Without a region `w x h` is the canvas, the largest pixmap of the
+        // whole-page steps.
+        check_pixmap_pixels(self.operation, page, w, h)?;
         let detail = self.detail(page)?;
         self.checkpoint()?;
         let opts = &self.options;
@@ -447,7 +457,7 @@ pub(super) fn display_region(
     let x1 = region.x.saturating_add(region.width).min(dw);
     let y1 = region.y.saturating_add(region.height).min(dh);
     if x1 <= region.x || y1 <= region.y {
-        return Ok(Some(Pixmap::white(region.width, region.height)));
+        return Ok(Some(Pixmap::try_white(region.width, region.height)?));
     }
     let inside = RenderRect {
         x: region.x,
@@ -461,7 +471,7 @@ pub(super) fn display_region(
     if inside == region {
         return Ok(Some(pm));
     }
-    Ok(Some(white_crop(&pm, (region.x, region.y), region)))
+    Ok(Some(white_crop(&pm, (region.x, region.y), region)?))
 }
 
 /// Output rows `oy0..oy0 + rows` of an RGBA buffer `w` pixels wide.
@@ -544,6 +554,13 @@ pub(crate) fn unrotated_size(page: &DjVuPage, opts: &RenderOptions) -> (u32, u32
 /// 300 dpi Letter page is 33.6 MB, above glibc's 32 MiB mmap threshold, so on
 /// Linux each new pixmap is mapped and page-faulted in again, about a quarter
 /// of the native render time.
+///
+/// # Errors
+///
+/// As [`RenderRequest::pixmap`]. In particular a size over
+/// [`Pixmap::MAX_PIXELS`] (64 megapixels) is a
+/// [`RenderError::ResourceLimit`], whatever `max_render_pixels` allows; render
+/// such a page with [`RenderRequest::rows`] or [`RenderRequest::write_rgba`].
 pub fn render_pixmap(page: &DjVuPage, opts: &RenderOptions) -> Result<Pixmap, RenderError> {
     RenderRequest::new(opts.clone())
         .operation("render_pixmap")
@@ -675,6 +692,7 @@ pub(crate) fn render_region_tiled_cancellable(
         region.width,
         region.height,
     )?;
+    check_pixmap_pixels("render_region_tiled", page, region.width, region.height)?;
 
     // Tiles cover the unrotated output page, the one `Composite::region` crops.
     let canvas = (opts.width.max(1), opts.height.max(1));
@@ -704,7 +722,7 @@ pub(crate) fn render_region_tiled_cancellable(
 
     let out_w = region.width;
     let out_h = region.height;
-    let mut pm = Pixmap::white(out_w, out_h);
+    let mut pm = Pixmap::try_white(out_w, out_h)?;
     let out_stride = out_w as usize * 4;
 
     let region_x1 = region.x.saturating_add(region.width).min(full_w);
@@ -766,7 +784,7 @@ pub(crate) fn render_region_tiled_cancellable(
                         );
                     }
                     let pm = match &lanczos_block {
-                        Some(Some((block, origin))) => white_crop(block, *origin, tile_rect),
+                        Some(Some((block, origin))) => white_crop(block, *origin, tile_rect)?,
                         _ => composite.pixmap(tile_rect)?,
                     };
                     insert_pixmap_tile(layers, key, pm)

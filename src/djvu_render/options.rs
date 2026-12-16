@@ -376,6 +376,42 @@ pub(super) fn check_output_pixels(
     Ok(())
 }
 
+/// Refuse a `width x height` output that [`Pixmap`] cannot hold.
+///
+/// [`check_output_pixels`] bounds the configurable render limit (512 MP by
+/// default), but a pixmap is capped lower, at [`Pixmap::MAX_PIXELS`]. A render
+/// that builds a pixmap checks that ceiling up front, so an over-size request
+/// fails before any layer is decoded. The error is the one the allocation
+/// itself reports ([`RenderError::from`] a [`PixmapError`]), here with the
+/// caller's operation and page. The streaming outputs (`rows`, `write_rgba`)
+/// build no pixmap and do not call this.
+///
+/// [`PixmapError`]: crate::pixmap::PixmapError
+pub(super) fn check_pixmap_pixels(
+    operation: &'static str,
+    page: &crate::djvu_document::DjVuPage,
+    width: u32,
+    height: u32,
+) -> Result<(), RenderError> {
+    let Some(pixels) = (width as usize).checked_mul(height as usize) else {
+        return Err(RenderError::InvalidDimensions { width, height });
+    };
+    if pixels > Pixmap::MAX_PIXELS {
+        return Err(RenderError::ResourceLimit(
+            crate::resource_limits::ResourceLimitExceeded {
+                operation,
+                axis: crate::resource_limits::ResourceLimitAxis::RenderOutputPixels,
+                found: pixels as u64,
+                limit: Pixmap::MAX_PIXELS as u64,
+                page_number: Some(page.index() + 1),
+                width: Some(width),
+                height: Some(height),
+            },
+        ));
+    }
+    Ok(())
+}
+
 /// A document layer a permissive render skipped or fell back on (#696).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

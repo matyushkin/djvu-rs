@@ -114,6 +114,11 @@ pub struct ResourceLimits {
     /// Maximum accepted peak decoded-page memory, in bytes.
     pub max_decoded_bytes: Option<u64>,
     /// Maximum accepted render output pixel area (`width * height`).
+    ///
+    /// A render that builds a [`Pixmap`](crate::Pixmap) is also capped
+    /// at [`Pixmap::MAX_PIXELS`](crate::Pixmap::MAX_PIXELS), whatever
+    /// this allows; the streaming outputs (`RenderRequest::rows`, `write_rgba`)
+    /// are bounded by this limit alone.
     pub max_render_pixels: Option<u64>,
 }
 
