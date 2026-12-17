@@ -1406,9 +1406,27 @@ fn from_indirect_resolved_missing_component_errors() {
     })
     .unwrap_err();
     match err {
-        MutError::ComponentResolve { name } => assert_eq!(name, "missing.djvu"),
-        other => panic!("expected ComponentResolve, got {other:?}"),
+        MutError::ComponentResolve { ref name, .. } => assert_eq!(name, "missing.djvu"),
+        ref other => panic!("expected ComponentResolve, got {other:?}"),
     }
+    // The resolver's own error stays reachable through the source chain.
+    let source = std::error::Error::source(&err).expect("source");
+    let io = source
+        .downcast_ref::<std::io::Error>()
+        .expect("resolver error is the source");
+    assert_eq!(io.kind(), std::io::ErrorKind::NotFound);
+    assert!(err.to_string().contains("nope"), "{err}");
+}
+
+#[test]
+fn from_indirect_resolved_accepts_message_resolver_errors() {
+    let index = crate::djvm::create_indirect(&["missing.djvu"]).expect("create_indirect");
+    let err = DjVuDocumentMut::from_indirect_resolved(&index, |_name: &str| {
+        Err::<Vec<u8>, _>("network down")
+    })
+    .unwrap_err();
+    let source = std::error::Error::source(&err).expect("source");
+    assert_eq!(source.to_string(), "network down");
 }
 
 #[test]
@@ -1422,6 +1440,9 @@ fn from_indirect_resolved_malformed_component_errors() {
         matches!(err, MutError::ComponentMalformed { .. }),
         "{err:?}"
     );
+    // The IFF parse error is the source.
+    let source = std::error::Error::source(&err).expect("source");
+    assert!(source.downcast_ref::<IffError>().is_some(), "{source:?}");
 }
 
 // Lines 293-298: DjVuDocumentMut::from_indirect_resolved with FORM:FAKE component.
@@ -1443,6 +1464,8 @@ fn from_indirect_resolved_wrong_form_type_errors() {
         matches!(err, MutError::ComponentMalformed { .. }),
         "{err:?}"
     );
+    // A structural check has no parse error to carry.
+    assert!(std::error::Error::source(&err).is_none());
 }
 
 #[test]

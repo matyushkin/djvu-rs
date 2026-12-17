@@ -352,6 +352,7 @@ regression there is a breaking change and fails CI.
 | `DjVuDocumentMut` / `PageMut<'doc>` | ✓ | — by borrow | The mutable editor is `Send`; a `PageMut` borrows `&mut`, so exclusivity (not `Sync`) is how concurrent edits are prevented. |
 | `Pixmap` / `GrayPixmap` / `Bitmap` | ✓ | ✓ | Plain owned pixel buffers. |
 | `RenderOptions`, `TextLayer`, `Annotation`, metadata types | ✓ | ✓ | Plain data. |
+| Error types, and the `Box<dyn Error + Send + Sync>` that `png_io` returns | ✓ | ✓ | Errors cross thread boundaries, for example out of `spawn_blocking`. A source inside an error is boxed as `dyn Error + Send + Sync`. |
 | `LazyDocument<R>` (async) | ✓/✓ **iff** `R: Send`/`Sync` | conditional | Thread-safety is inherited from the caller-supplied reader `R`. |
 
 **Async guidance.** CPU-bound IW44/JB2 decode and render is synchronous and

@@ -70,6 +70,8 @@ fn rewrite_plan_resolver_failure_returns_component_resolve_error() {
     })
     .unwrap_err();
     assert!(matches!(err, MutError::ComponentResolve { .. }), "{err:?}");
+    let source = std::error::Error::source(&err).expect("source");
+    assert!(source.downcast_ref::<std::io::Error>().is_some());
 }
 
 #[test]
@@ -83,6 +85,8 @@ fn rewrite_plan_non_iff_component_returns_malformed_error() {
         matches!(err, MutError::ComponentMalformed { .. }),
         "{err:?}"
     );
+    let source = std::error::Error::source(&err).expect("source");
+    assert!(source.downcast_ref::<crate::error::IffError>().is_some());
 }
 
 // Lines 1100-1105: wrong FORM type (not DJVU/DJVI/THUM) → ComponentMalformed.

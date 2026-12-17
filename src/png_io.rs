@@ -16,18 +16,20 @@ use crate::Pixmap;
 use crate::ingest::{IccHandling, IngestPolicy};
 
 /// Error for [`IccHandling::Reject`] when `source` embeds an ICC profile.
-fn reject_icc(path: &Path, source: &str, len: usize) -> Box<dyn std::error::Error> {
+fn reject_icc(path: &Path, source: &str, len: usize) -> Box<dyn std::error::Error + Send + Sync> {
     format!(
         "{}: {source} embeds an ICC colour profile ({len} bytes); \
-         --icc reject refuses profiled input (the default --icc ignore \
-         decodes it without colour management)",
+         IccHandling::Reject refuses profiled input (IccHandling::Ignore, \
+         the default, decodes it without colour management)",
         path.display()
     )
     .into()
 }
 
 /// Decode a PNG file at `path` into a [`Pixmap`] using default ingest policy.
-pub fn decode_png_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::error::Error>> {
+pub fn decode_png_to_pixmap(
+    path: &Path,
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     decode_png_to_pixmap_with_policy(path, IngestPolicy::default())
 }
 
@@ -35,7 +37,7 @@ pub fn decode_png_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::error::E
 pub fn decode_png_to_pixmap_with_policy(
     path: &Path,
     policy: IngestPolicy,
-) -> Result<Pixmap, Box<dyn std::error::Error>> {
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     // Expand palette indices and 1/2/4-bit grayscale to 8-bit RGB/RGBA before
@@ -75,7 +77,7 @@ fn expand_png_to_rgba(
     depth: png::BitDepth,
     buf: &[u8],
     policy: &IngestPolicy,
-) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
     let pixel_count = info.width as usize * info.height as usize;
     let mut data = Vec::with_capacity(pixel_count * 4);
 
@@ -125,7 +127,7 @@ fn expand_indexed_png(
     indices: &[u8],
     data: &mut Vec<u8>,
     path: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let palette = info
         .palette
         .as_deref()
@@ -162,7 +164,7 @@ fn expand_png16_to_rgba(
     data: &mut Vec<u8>,
     path: &Path,
     policy: &IngestPolicy,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let sample = |hi: u8, lo: u8| policy.downsample_u16_be(hi, lo);
     match color {
         png::ColorType::Rgb => {
@@ -215,7 +217,9 @@ fn expand_png16_to_rgba(
 /// The EXIF orientation (tag 274, values 1–8) is applied exactly once here —
 /// `zune-jpeg` itself never applies it. Orientations 5–8 swap the reported
 /// width and height; malformed or out-of-range values mean upright.
-pub fn decode_jpeg_file_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::error::Error>> {
+pub fn decode_jpeg_file_to_pixmap(
+    path: &Path,
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     decode_jpeg_file_to_pixmap_with_policy(path, IngestPolicy::default())
 }
 
@@ -225,7 +229,7 @@ pub fn decode_jpeg_file_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::er
 pub fn decode_jpeg_file_to_pixmap_with_policy(
     path: &Path,
     policy: IngestPolicy,
-) -> Result<Pixmap, Box<dyn std::error::Error>> {
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     use zune_jpeg::JpegDecoder;
     use zune_jpeg::zune_core::bytestream::ZCursor;
 
@@ -282,7 +286,9 @@ pub fn decode_jpeg_file_to_pixmap_with_policy(
 /// Requires the `tiff` feature. See `docs/encoder-ingestion.md` for the
 /// supported input matrix.
 #[cfg(feature = "tiff")]
-pub fn decode_tiff_file_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::error::Error>> {
+pub fn decode_tiff_file_to_pixmap(
+    path: &Path,
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     decode_tiff_file_to_pixmap_with_policy(path, IngestPolicy::default())
 }
 
@@ -292,7 +298,7 @@ pub fn decode_tiff_file_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::er
 pub fn decode_tiff_file_to_pixmap_with_policy(
     path: &Path,
     policy: IngestPolicy,
-) -> Result<Pixmap, Box<dyn std::error::Error>> {
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     let mut pages = tiff_ingest::decode_pages(path, &policy, Some(1))?;
     Ok(pages.remove(0))
 }
@@ -305,7 +311,7 @@ pub fn decode_tiff_file_to_pixmap_with_policy(
 pub fn decode_tiff_file_to_pixmaps(
     path: &Path,
     policy: IngestPolicy,
-) -> Result<Vec<Pixmap>, Box<dyn std::error::Error>> {
+) -> Result<Vec<Pixmap>, Box<dyn std::error::Error + Send + Sync>> {
     tiff_ingest::decode_pages(path, &policy, None)
 }
 
@@ -324,7 +330,7 @@ pub fn decode_tiff_file_to_pixmaps(
 pub fn tiff_file_page_count(
     file_bytes: &[u8],
     path: &Path,
-) -> Result<usize, Box<dyn std::error::Error>> {
+) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
     tiff_ingest::count_pages(file_bytes, path)
 }
 
@@ -349,7 +355,7 @@ pub use tiff_ingest::LazyTiffPages;
 ///
 /// Requires the `tiff` feature.
 #[cfg(feature = "tiff")]
-pub fn tiff_file_dpi(path: &Path) -> Result<Option<u16>, Box<dyn std::error::Error>> {
+pub fn tiff_file_dpi(path: &Path) -> Result<Option<u16>, Box<dyn std::error::Error + Send + Sync>> {
     tiff_ingest::first_page_dpi(path)
 }
 
@@ -371,7 +377,7 @@ pub fn tiff_file_dpi(path: &Path) -> Result<Option<u16>, Box<dyn std::error::Err
 pub fn decode_tiff_file_to_bitmaps(
     path: &Path,
     policy: IngestPolicy,
-) -> Result<Option<Vec<crate::Bitmap>>, Box<dyn std::error::Error>> {
+) -> Result<Option<Vec<crate::Bitmap>>, Box<dyn std::error::Error + Send + Sync>> {
     tiff_ingest::decode_bilevel_pages(path, &policy)
 }
 
@@ -489,7 +495,7 @@ mod tiff_ingest {
     use crate::ingest::IngestPolicy;
     use crate::{Bitmap, Pixmap};
 
-    type BoxError = Box<dyn std::error::Error>;
+    type BoxError = Box<dyn std::error::Error + Send + Sync>;
     type FileDecoder<'a> = Decoder<Cursor<&'a [u8]>>;
 
     pub(super) fn decode_pages(
@@ -1291,7 +1297,9 @@ mod tiff_ingest {
 /// - `\x89PNG` → PNG
 /// - `\xFF\xD8` → JPEG
 /// - `II\x2A` / `MM\x00\x2A` → TIFF (feature-gated)
-pub fn decode_image_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::error::Error>> {
+pub fn decode_image_to_pixmap(
+    path: &Path,
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     decode_image_to_pixmap_with_policy(path, IngestPolicy::default())
 }
 
@@ -1303,7 +1311,7 @@ pub fn decode_image_to_pixmap(path: &Path) -> Result<Pixmap, Box<dyn std::error:
 pub fn decode_image_to_pixmap_with_policy(
     path: &Path,
     policy: IngestPolicy,
-) -> Result<Pixmap, Box<dyn std::error::Error>> {
+) -> Result<Pixmap, Box<dyn std::error::Error + Send + Sync>> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -1317,8 +1325,7 @@ pub fn decode_image_to_pixmap_with_policy(
             return decode_tiff_file_to_pixmap_with_policy(path, policy);
             #[cfg(not(feature = "tiff"))]
             return Err(format!(
-                "{}: TIFF input requires the 'tiff' feature \
-                 (recompile with `--features tiff`)",
+                "{}: TIFF input requires the `tiff` Cargo feature of djvu-rs",
                 path.display()
             )
             .into());
@@ -1347,8 +1354,7 @@ pub fn decode_image_to_pixmap_with_policy(
         return decode_tiff_file_to_pixmap_with_policy(path, policy);
         #[cfg(not(feature = "tiff"))]
         return Err(format!(
-            "{}: TIFF input requires the 'tiff' feature \
-             (recompile with `--features tiff`)",
+            "{}: TIFF input requires the `tiff` Cargo feature of djvu-rs",
             path.display()
         )
         .into());

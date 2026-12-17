@@ -1686,6 +1686,9 @@ mod icc_policy {
         assert_eq!(pm.data, vec![128, 128, 128, 255]);
         let err = decode_image_to_pixmap_with_policy(&path, reject()).unwrap_err();
         assert!(err.to_string().contains("ICC"), "{err}");
+        // A library message names the policy, not a CLI flag.
+        assert!(err.to_string().contains("IccHandling::Reject"), "{err}");
+        assert!(!err.to_string().contains("--icc"), "{err}");
     }
 
     #[test]
@@ -1755,6 +1758,7 @@ mod icc_policy {
         encode("ignore").success();
         encode("reject")
             .failure()
-            .stderr(predicates::str::contains("ICC colour profile"));
+            .stderr(predicates::str::contains("ICC colour profile"))
+            .stderr(predicates::str::contains("--icc reject"));
     }
 }

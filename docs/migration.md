@@ -29,7 +29,7 @@ API, so a requirement of `djvu-rs = "1"` selects every later `1.x` release.
 | [0.38.0](#0380) | renders pages that carry a rotation, uses `render_into` or `render_region`, writes metadata, exports PDF, or matches on `DjvmError` |
 | [0.45.0](#0450) | builds with Rust older than 1.89 |
 | [0.46.0](#0460) | enables the feature `ocr-neural` or `ocr-neural-candle`, or runs `djvu ocr --backend candle` |
-| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature |
+| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature; matches on `MutError::ComponentResolve` or `ComponentMalformed`, passes a resolver to `from_indirect_resolved`, or returns the error of a `png_io` function as `Box<dyn Error>` |
 
 The calls below did not change between 0.30 and 0.45. Code that uses nothing
 else compiles after the version bump alone:
@@ -484,10 +484,11 @@ API behind an `ffi` feature, hides the `wasm` module, removes the empty
 `jpeg` feature, renames the `image` feature to `image-0_25` and takes
 internal helpers out of the stable API. It also gives every error that held
 a formatted message a typed source, replaces `djvu_rs::Error` with a
-djvu-rs-owned enum, and removes error variants that nothing returned. Last,
-it removes names that only repeat another name, a conversion that exposed
-the `tiff` crate, and two options that did nothing. The sections at the end
-of this release say what to change.
+djvu-rs-owned enum, removes error variants that nothing returned, and makes
+the errors of `png_io` `Send + Sync`. Last, it removes names that only
+repeat another name, a conversion that exposed the `tiff` crate, and two
+options that did nothing. The sections at the end of this release say what
+to change.
 
 ### The `render_*` variants are removed
 
@@ -1865,6 +1866,77 @@ impl OcrBackend for Counting {
     }
 }
 ```
+
+### `MutError::ComponentResolve` and `ComponentMalformed` carry their source
+
+`DjVuDocumentMut::from_indirect_resolved` and
+`IndirectRewritePlan::from_indirect_resolved` dropped the error of the
+resolver and the IFF parse error. Both variants now keep them as their
+`source`, so `Error::source()` shows the cause. Both variants are also
+`#[non_exhaustive]`, so a later 1.x release can add a field without a break.
+
+A pattern that names the fields needs `..`:
+
+```rust,ignore
+// 0.46
+match err {
+    MutError::ComponentResolve { name } => eprintln!("no bytes for {name}"),
+    MutError::ComponentMalformed { name, reason } => eprintln!("{name}: {reason}"),
+    _ => {}
+}
+
+// 1.0
+match err {
+    MutError::ComponentResolve { name, .. } => eprintln!("no bytes for {name}"),
+    MutError::ComponentMalformed { name, reason, .. } => eprintln!("{name}: {reason}"),
+    _ => {}
+}
+```
+
+The resolver's error type `E` now needs `E: Into<Box<dyn Error + Send + Sync>>`.
+This is the same rule as for `ComponentResolveError::Failed::source`.
+`std::io::Error`, any other `Error + Send + Sync` type, `String` and `&str`
+all satisfy it. An error type that is not `Send + Sync` does not: wrap it in
+a type that is, or pass its message:
+
+```rust
+use djvu_rs::djvu_mut::DjVuDocumentMut;
+
+# fn index() -> Vec<u8> { Vec::new() }
+let resolver = |name: &str| std::fs::read(name); // io::Error: fine
+let result = DjVuDocumentMut::from_indirect_resolved(&index(), resolver);
+# let _ = result;
+```
+
+### `png_io` errors are `Send + Sync`
+
+Every `png_io` function returned `Box<dyn Error>`. They now return
+`Box<dyn Error + Send + Sync>`, so an error can leave a worker thread. This
+includes `LazyTiffPages::new` and `LazyTiffPages::next_page`. The `?`
+operator cannot turn the new box into a `Box<dyn Error>`, because the box
+does not implement `Error` itself:
+
+```rust,ignore
+// 0.46
+fn load(path: &std::path::Path) -> Result<djvu_rs::Pixmap, Box<dyn std::error::Error>> {
+    Ok(djvu_rs::png_io::decode_image_to_pixmap(path)?)
+}
+
+// 1.0: change the return type of the function that uses `?` ...
+fn load(path: &std::path::Path) -> Result<djvu_rs::Pixmap, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(djvu_rs::png_io::decode_image_to_pixmap(path)?)
+}
+
+// ... or convert at the call
+fn load(path: &std::path::Path) -> Result<djvu_rs::Pixmap, Box<dyn std::error::Error>> {
+    djvu_rs::png_io::decode_image_to_pixmap(path).map_err(|e| e as Box<dyn std::error::Error>)
+}
+```
+
+Two messages no longer name a CLI flag. The ICC message names
+`IccHandling::Reject` and `IccHandling::Ignore`. The message for a TIFF
+input without the feature names the `tiff` Cargo feature. The `djvu` command
+adds the `--icc reject` hint to its own output.
 
 ## Fixes that change results
 

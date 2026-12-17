@@ -2,16 +2,21 @@
 
 use super::*;
 
+/// Error type of the encode helpers. `png_io` returns this box, and `?` cannot
+/// turn it into a plain `Box<dyn Error>`, so the helpers use it too. Only
+/// `cmd_encode` converts it back for the rest of the CLI.
+type SendSyncError = Box<dyn std::error::Error + Send + Sync>;
+
 /// Wraps a page-ingestion error's rendered message so it satisfies
 /// `std::error::Error + Send + Sync + 'static`, the bound
 /// `encode_djvm_layered_shared_streaming`'s page-source closure requires.
 ///
-/// Carries only the original error's `Display` text, not the error value
-/// itself: `png_io`'s decode errors (from the `png`/`zune-jpeg`/`tiff`
-/// crates, boxed as `Box<dyn std::error::Error>`) aren't guaranteed
-/// `Send + Sync`, but that rendered message is all the CLI ever showed the
-/// user for a failed page anyway (see `describe_layered_encode_error`,
-/// below, for how it's unwrapped back out on the way to the user).
+/// `png_io`'s decode errors are `Box<dyn Error + Send + Sync>`, but that box
+/// does not itself implement `Error`, so the closure cannot return it as is.
+/// The wrapper carries only the original error's `Display` text, which is all
+/// the CLI ever showed the user for a failed page (see
+/// `describe_layered_encode_error`, below, for how it's unwrapped back out on
+/// the way to the user).
 #[derive(Debug)]
 pub(super) struct PageDecodeError(String);
 
@@ -38,6 +43,10 @@ pub(super) fn describe_layered_encode_error(e: djvu_rs::djvu_encode::EncodeError
     }
 }
 
+/// Flag hint appended when `--icc reject` refuses a profiled input. The
+/// library message names the `IccHandling` policy, not the CLI flag.
+const ICC_REJECT_HINT: &str = " (CLI: --icc reject refuses profiled input; the default --icc ignore decodes it without colour management)";
+
 pub(super) fn cmd_encode(
     input: &Path,
     output: &Path,
@@ -47,6 +56,35 @@ pub(super) fn cmd_encode(
     bg_bpp: Option<f32>,
     bundle_args: EncodeBundleArgs,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let icc_reject = matches!(profile_args.icc, IccArg::Reject);
+    encode_inputs(
+        input,
+        output,
+        dpi,
+        profile_args,
+        segment_args,
+        bg_bpp,
+        bundle_args,
+    )
+    .map_err(|e| -> Box<dyn std::error::Error> {
+        let msg = e.to_string();
+        if icc_reject && msg.contains("ICC colour profile") {
+            format!("{msg}{ICC_REJECT_HINT}").into()
+        } else {
+            e
+        }
+    })
+}
+
+fn encode_inputs(
+    input: &Path,
+    output: &Path,
+    dpi: Option<u16>,
+    profile_args: EncodeProfileArgs,
+    segment_args: EncodeSegmentArgs,
+    bg_bpp: Option<f32>,
+    bundle_args: EncodeBundleArgs,
+) -> Result<(), SendSyncError> {
     // #694: without an explicit --dpi, a TIFF input's X/YResolution tags set
     // the INFO dpi; everything else keeps the historical 300 default.
     #[cfg(feature = "tiff")]
@@ -434,7 +472,7 @@ pub(super) fn encode_tiff_page_bundle(
     thumbnails: bool,
     policy: djvu_rs::ingest::IngestPolicy,
     page_count: usize,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), SendSyncError> {
     use djvu_rs::jb2_encode::encode_djvm_bundle_jb2;
     use djvu_rs::png_io::LazyTiffPages;
     use djvu_rs::segment::{SegmentOptions, segment_page};
@@ -554,7 +592,7 @@ impl EncodeSegmentArgs {
     pub(super) fn to_options(
         self,
         quality: djvu_rs::djvu_encode::EncodeQuality,
-    ) -> Result<Option<djvu_rs::segment::SegmentOptions>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<djvu_rs::segment::SegmentOptions>, SendSyncError> {
         use djvu_rs::djvu_encode::EncodeQuality;
         use djvu_rs::segment::Binarization;
 
@@ -592,9 +630,7 @@ impl EncodeSegmentArgs {
     }
 }
 
-pub(super) fn directory_image_entries(
-    dir: &Path,
-) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+pub(super) fn directory_image_entries(dir: &Path) -> Result<Vec<PathBuf>, SendSyncError> {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
