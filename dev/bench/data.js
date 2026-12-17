@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797507836292,
+  "lastUpdate": 1797511975848,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29320,6 +29320,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 45275000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "92653e6c815bfa5f3e3d8e365dcc04751340ccfa",
+          "message": "docs(api): close the remaining rows of the 1.0 API review (#1069)\n\nDocumentation only. No public item changes its signature or visibility.\n\nReview rows C4, D4, E1, E2, E5-E9, E12, F6, F8, G5, G7, G8, G9 get a\nstatus in docs/api-review-1.0.md. E1 and E9 are corrected: the findings\nwere wrong. E8 was done by #1023. G5 withdraws the `+ Send` decision,\nbecause a Send bound breaks the wasm32 build (a JavaScript future is not\nSend).\n\nRustdoc additions:\n- C4: panic and size limits on the encoders. Only the DJVM bundle encoders\n  panic (more than 65 535 components, or more than 4 GiB). IW44, Smmr and\n  the INFO chunk truncate a side above 65 535 pixels, JB2 clamps a side\n  above 262 142 pixels, and the text encoder truncates oversized values.\n- E7: parse_with_component_resolver takes no limits.\n- E12: load_document_async_streaming does not stream page by page.\n- G5: AsyncComponentResolver says the future need not be Send and what\n  that means on a multi-threaded runtime; docs/api-compatibility.md\n  section 5 agrees.\n- G7: Annotation::mode states its words and that the string is the\n  contract; parse_annotations and DjVuPage::annotations say what each\n  half of the pair is.\n- G9: Document and Page are the simple facade, DjVuDocument and DjVuPage\n  the full interface, both stable in 1.x; docs/guide.md agrees.",
+          "timestamp": "2026-12-17T14:30:40+02:00",
+          "tree_id": "9a5de91456543476bb7ca79829bdc58d1efc70c8",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/92653e6c815bfa5f3e3d8e365dcc04751340ccfa"
+        },
+        "date": 1797511973526,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 109000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6403000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40971000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 39038000,
             "range": "± 0",
             "unit": "ns/iter"
           }
