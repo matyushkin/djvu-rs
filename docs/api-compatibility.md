@@ -97,7 +97,7 @@ Adding a field or a variant to such a type is compatible. Removing or
 renaming one, or changing its type, is breaking.
 
 Plain data types are **not** extensible and stay constructible by literal:
-geometry (`Rect`, `RenderRect`, `TileRect`), pixels (`Pixmap`, `GrayPixmap`,
+geometry (`text::Rect`, `annotation::AreaRect`, `RenderRect`, `TileRect`), pixels (`Pixmap`, `GrayPixmap`,
 `Bitmap`, `Color`, `FgbzColor`), and the document data models (`PageInfo`,
 `TextLayer`, `TextZone`, `DjVuBookmark`, `DjVuMetadata`, `EditRequest`,
 `ComponentId`, …). Adding a public field to one of them is breaking. So is

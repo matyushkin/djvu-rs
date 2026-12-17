@@ -40,6 +40,16 @@ def test_annotations_are_dicts(navm_path):
     assert "Rect" in areas[0]["shape"]
 
 
+def test_negative_map_area_coordinates_round_trip(boy_path):
+    link = dict(LINK, shape={"Rect": {"x": -10, "y": -20, "width": 100, "height": 30}})
+    poly = dict(LINK, shape={"Poly": [(-1, 2), (3, -4), (5, 6)]})
+    editor = djvu.Editor.open(str(boy_path))
+    editor.set_page_annotations(0, {}, [link, poly])
+    _, areas = reopen(editor).page(0).annotations()
+    assert areas[0]["shape"] == {"Rect": {"x": -10, "y": -20, "width": 100, "height": 30}}
+    assert [tuple(p) for p in areas[1]["shape"]["Poly"]] == [(-1, 2), (3, -4), (5, 6)]
+
+
 def test_annotations_none_when_absent(boy_path):
     assert djvu.Document.open(str(boy_path)).page(0).annotations() is None
 

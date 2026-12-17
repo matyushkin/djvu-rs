@@ -316,9 +316,11 @@ pub(super) fn shape_to_pdf_rect(
     _pt_h: f32,
 ) -> Option<(f32, f32, f32, f32)> {
     let r = crate::export_common::shape_bbox(shape)?;
+    // The origin is signed and the size unsigned: add them in `i64`. A link
+    // that starts at a negative coordinate keeps it; PDF allows that.
     let x1 = px_to_pt(r.x as f32, dpi);
     let y1 = px_to_pt(r.y as f32, dpi);
-    let x2 = px_to_pt((r.x + r.width) as f32, dpi);
-    let y2 = px_to_pt((r.y + r.height) as f32, dpi);
+    let x2 = px_to_pt((i64::from(r.x) + i64::from(r.width)) as f32, dpi);
+    let y2 = px_to_pt((i64::from(r.y) + i64::from(r.height)) as f32, dpi);
     Some((x1, y1, x2, y2))
 }

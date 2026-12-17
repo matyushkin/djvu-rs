@@ -8,7 +8,7 @@
 mod serde_tests {
     use djvu_rs::{
         DjVuBookmark, PageInfo, Rotation,
-        annotation::{Annotation, Color, Highlight, MapArea, Rect as ARect, Shape},
+        annotation::{Annotation, AreaRect as ARect, Color, Highlight, MapArea, Shape},
         metadata::DjVuMetadata,
         text::{Rect as TRect, TextLayer, TextZone, TextZoneKind},
     };
@@ -139,6 +139,26 @@ mod serde_tests {
         let json = serde_json::to_string(&r).expect("serialize");
         let back: ARect = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(r, back);
+    }
+
+    #[test]
+    fn rect_annotation_negative_origin_roundtrip() {
+        let r = ARect {
+            x: -10,
+            y: -20,
+            width: 100,
+            height: 200,
+        };
+        let json = serde_json::to_string(&r).expect("serialize");
+        assert_eq!(json, r#"{"x":-10,"y":-20,"width":100,"height":200}"#);
+        let back: ARect = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(r, back);
+        // A width below zero is not valid JSON for the `u32` field.
+        assert!(serde_json::from_str::<ARect>(r#"{"x":0,"y":0,"width":-1,"height":2}"#).is_err());
+        let s = Shape::Poly(vec![(-1, 2), (3, -4)]);
+        let json = serde_json::to_string(&s).expect("serialize");
+        let back: Shape = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(s, back);
     }
 
     #[test]

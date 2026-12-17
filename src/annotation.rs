@@ -68,15 +68,21 @@ pub struct Color {
     pub b: u8,
 }
 
-/// Bounding rectangle in DjVu coordinates.
+/// Bounding rectangle of a maparea, in DjVu native space.
 ///
-/// Note: coordinates are in DjVu native space (bottom-left origin).
-/// Integration with the text layer coordinate system requires manual remap.
+/// The origin is the **bottom-left** corner of the page, and `y` grows
+/// upward. [`text::Rect`](crate::text::Rect) is the opposite: its origin is
+/// the top-left corner and `y` grows downward. The two types do not convert
+/// into each other; flip `y` against the page height yourself.
+///
+/// `x` and `y` are signed because DjVuLibre stores them as signed integers
+/// and a file may hold a negative one (an area that starts outside the page).
+/// `width` and `height` are never negative.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Rect {
-    pub x: u32,
-    pub y: u32,
+pub struct AreaRect {
+    pub x: i32,
+    pub y: i32,
     pub width: u32,
     pub height: u32,
 }
@@ -85,11 +91,11 @@ pub struct Rect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Shape {
-    Rect(Rect),
-    Oval(Rect),
-    Poly(Vec<(u32, u32)>),
-    Line(u32, u32, u32, u32),
-    Text(Rect),
+    Rect(AreaRect),
+    Oval(AreaRect),
+    Poly(Vec<(i32, i32)>),
+    Line(i32, i32, i32, i32),
+    Text(AreaRect),
 }
 
 /// The border of a maparea.
@@ -418,11 +424,11 @@ fn parse_shape(items: &[SExpr]) -> Result<Shape, AnnotationError> {
 
     match kind {
         "rect" => {
-            let x = get_uint(items, 1)?;
-            let y = get_uint(items, 2)?;
+            let x = get_int(items, 1)?;
+            let y = get_int(items, 2)?;
             let w = get_uint(items, 3)?;
             let h = get_uint(items, 4)?;
-            Ok(Shape::Rect(Rect {
+            Ok(Shape::Rect(AreaRect {
                 x,
                 y,
                 width: w,
@@ -430,11 +436,11 @@ fn parse_shape(items: &[SExpr]) -> Result<Shape, AnnotationError> {
             }))
         }
         "oval" => {
-            let x = get_uint(items, 1)?;
-            let y = get_uint(items, 2)?;
+            let x = get_int(items, 1)?;
+            let y = get_int(items, 2)?;
             let w = get_uint(items, 3)?;
             let h = get_uint(items, 4)?;
-            Ok(Shape::Oval(Rect {
+            Ok(Shape::Oval(AreaRect {
                 x,
                 y,
                 width: w,
@@ -442,11 +448,11 @@ fn parse_shape(items: &[SExpr]) -> Result<Shape, AnnotationError> {
             }))
         }
         "text" => {
-            let x = get_uint(items, 1)?;
-            let y = get_uint(items, 2)?;
+            let x = get_int(items, 1)?;
+            let y = get_int(items, 2)?;
             let w = get_uint(items, 3)?;
             let h = get_uint(items, 4)?;
-            Ok(Shape::Text(Rect {
+            Ok(Shape::Text(AreaRect {
                 x,
                 y,
                 width: w,
@@ -454,10 +460,10 @@ fn parse_shape(items: &[SExpr]) -> Result<Shape, AnnotationError> {
             }))
         }
         "line" => {
-            let x1 = get_uint(items, 1)?;
-            let y1 = get_uint(items, 2)?;
-            let x2 = get_uint(items, 3)?;
-            let y2 = get_uint(items, 4)?;
+            let x1 = get_int(items, 1)?;
+            let y1 = get_int(items, 2)?;
+            let x2 = get_int(items, 3)?;
+            let y2 = get_int(items, 4)?;
             Ok(Shape::Line(x1, y1, x2, y2))
         }
         "poly" => {
@@ -465,8 +471,8 @@ fn parse_shape(items: &[SExpr]) -> Result<Shape, AnnotationError> {
             let mut pts = Vec::new();
             let mut i = 1usize;
             while i + 1 < items.len() {
-                let x = get_uint(items, i)?;
-                let y = get_uint(items, i + 1)?;
+                let x = get_int(items, i)?;
+                let y = get_int(items, i + 1)?;
                 pts.push((x, y));
                 i += 2;
             }
@@ -480,6 +486,19 @@ fn parse_shape(items: &[SExpr]) -> Result<Shape, AnnotationError> {
 
 // ---- Helpers ----------------------------------------------------------------
 
+/// A signed coordinate: DjVuLibre writes `x` and `y` of a maparea as signed.
+fn get_int(items: &[SExpr], idx: usize) -> Result<i32, AnnotationError> {
+    match items.get(idx) {
+        Some(SExpr::Atom(s)) => s
+            .parse::<i32>()
+            .map_err(|_| AnnotationError::InvalidNumber(s.to_string())),
+        _ => Err(AnnotationError::Parse(format!(
+            "expected int at position {idx}"
+        ))),
+    }
+}
+
+/// An unsigned size: a negative width or height stays invalid.
 fn get_uint(items: &[SExpr], idx: usize) -> Result<u32, AnnotationError> {
     match items.get(idx) {
         Some(SExpr::Atom(s)) => parse_uint(s),
@@ -899,7 +918,7 @@ mod tests {
         let areas = vec![MapArea {
             url: "http://example.com".to_string(),
             description: "a link".to_string(),
-            shape: Shape::Rect(Rect {
+            shape: Shape::Rect(AreaRect {
                 x: 10,
                 y: 20,
                 width: 100,
@@ -940,7 +959,7 @@ mod tests {
         let areas = vec![MapArea {
             url: "x".to_string(),
             description: String::new(),
-            shape: Shape::Rect(Rect {
+            shape: Shape::Rect(AreaRect {
                 x: 0,
                 y: 0,
                 width: 1,
@@ -997,13 +1016,13 @@ mod tests {
 
     #[test]
     fn encode_shape_oval_and_text_variants() {
-        let oval = Shape::Oval(Rect {
+        let oval = Shape::Oval(AreaRect {
             x: 3,
             y: 4,
             width: 50,
             height: 60,
         });
-        let text = Shape::Text(Rect {
+        let text = Shape::Text(AreaRect {
             x: 1,
             y: 2,
             width: 10,
@@ -1052,6 +1071,99 @@ mod tests {
         // get_uint called with idx beyond the list length → Parse error
         let data = b"(maparea \"url\" \"desc\" (rect 0 0))";
         assert!(parse_annotations(data).is_err());
+    }
+
+    // ── Signed coordinates ───────────────────────────────────────────────────
+
+    #[test]
+    fn parse_negative_origin_into_signed_fields() {
+        let data = br#"(maparea "u" "d" (rect -10 -20 100 50))"#;
+        let (_, areas) = parse_annotations(data).unwrap();
+        assert_eq!(
+            areas[0].shape,
+            Shape::Rect(AreaRect {
+                x: -10,
+                y: -20,
+                width: 100,
+                height: 50
+            })
+        );
+    }
+
+    #[test]
+    fn parse_negative_line_and_poly_points() {
+        let data = br#"(maparea "u" "d" (line -1 -2 3 4))(maparea "u" "d" (poly -5 6 7 -8 0 0))"#;
+        let (_, areas) = parse_annotations(data).unwrap();
+        assert_eq!(areas[0].shape, Shape::Line(-1, -2, 3, 4));
+        assert_eq!(areas[1].shape, Shape::Poly(vec![(-5, 6), (7, -8), (0, 0)]));
+    }
+
+    #[test]
+    fn parse_i32_limits_and_overflow() {
+        let data = br#"(maparea "u" "d" (rect -2147483648 2147483647 1 1))"#;
+        let (_, areas) = parse_annotations(data).unwrap();
+        assert!(matches!(&areas[0].shape, Shape::Rect(r) if r.x == i32::MIN && r.y == i32::MAX));
+        // One past each end of `i32` is an error, as `u32` overflow was.
+        for bad in ["2147483648", "-2147483649", "99999999999"] {
+            let data = format!(r#"(maparea "u" "d" (rect {bad} 0 1 1))"#);
+            assert!(
+                matches!(
+                    parse_annotations(data.as_bytes()),
+                    Err(AnnotationError::InvalidNumber(_))
+                ),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_negative_size_is_still_an_error() {
+        for data in [
+            &br#"(maparea "u" "d" (rect 0 0 -1 5))"#[..],
+            &br#"(maparea "u" "d" (oval 0 0 5 -1))"#[..],
+        ] {
+            assert!(matches!(
+                parse_annotations(data),
+                Err(AnnotationError::InvalidNumber(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn negative_coordinates_round_trip() {
+        let areas = vec![
+            MapArea::new(Shape::Rect(AreaRect {
+                x: -15,
+                y: -3,
+                width: 40,
+                height: 20,
+            })),
+            MapArea::new(Shape::Oval(AreaRect {
+                x: i32::MIN,
+                y: i32::MAX,
+                width: u32::MAX,
+                height: 1,
+            })),
+            MapArea::new(Shape::Line(-1, -2, i32::MIN, i32::MAX)),
+            MapArea::new(Shape::Poly(vec![(-7, 8), (9, -10), (-11, -12)])),
+            MapArea::new(Shape::Text(AreaRect {
+                x: -1,
+                y: 0,
+                width: 3,
+                height: 4,
+            })),
+        ];
+        let bytes = encode_annotations(&Annotation::default(), &areas);
+        let (_, back) = parse_annotations(&bytes).unwrap();
+        assert_eq!(back.len(), areas.len());
+        for (a, b) in areas.iter().zip(&back) {
+            assert_eq!(a.shape, b.shape);
+        }
+        // And through the BZZ-compressed ANTz form.
+        let bzz = encode_annotations_bzz(&Annotation::default(), &areas);
+        let plain = crate::bzz::bzz_decode(&bzz).unwrap();
+        let (_, back) = parse_annotations(&plain).unwrap();
+        assert_eq!(back[0].shape, areas[0].shape);
     }
 
     // ── encode_annotations_bzz empty short-circuit ───────────────────────────

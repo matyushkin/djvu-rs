@@ -1151,7 +1151,8 @@ impl Page {
     /// of map-area dicts with `url`, `target`, `description`, `shape`,
     /// `border`, `highlight` and `extra`. A shape is a one-key dict such as
     /// `{"Rect": {"x": 10, "y": 10, "width": 100, "height": 20}}`, in DjVu
-    /// coordinates (origin at the bottom-left corner).
+    /// coordinates (origin at the bottom-left corner). `x` and `y` can be
+    /// negative when an area starts outside the page.
     fn annotations<'py>(
         &self,
         py: Python<'py>,

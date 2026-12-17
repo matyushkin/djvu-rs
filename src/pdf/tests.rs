@@ -222,7 +222,7 @@ fn test_pdf_text_string_non_ascii() {
 #[test]
 fn test_shape_to_pdf_rect_rect() {
     use crate::annotation;
-    let shape = annotation::Shape::Rect(annotation::Rect {
+    let shape = annotation::Shape::Rect(annotation::AreaRect {
         x: 0,
         y: 0,
         width: 300,
@@ -879,7 +879,7 @@ fn collect_link_annot_bodies_runs_without_error() {
 /// specific fixture with Rect-shaped hyperlinks.
 #[test]
 fn link_annot_body_format() {
-    use crate::annotation::{MapArea, Rect as ARect, Shape};
+    use crate::annotation::{AreaRect as ARect, MapArea, Shape};
 
     // Build a synthetic Rect-shaped hyperlink
     let link = MapArea {
@@ -1141,7 +1141,7 @@ fn collect_mask_stream_returns_some_for_sjbz_page() {
 
 #[test]
 fn shape_to_pdf_rect_converts_rect_shape() {
-    use crate::annotation::{Rect as ARect, Shape};
+    use crate::annotation::{AreaRect as ARect, Shape};
     let shape = Shape::Rect(ARect {
         x: 0,
         y: 0,
@@ -1155,6 +1155,76 @@ fn shape_to_pdf_rect_converts_rect_shape() {
     assert!((y1 - 0.0).abs() < 0.01);
     assert!((x2 - 72.0).abs() < 0.01); // 100px * 72/100dpi = 72pt
     assert!((y2 - 36.0).abs() < 0.01); // 50px * 72/100dpi = 36pt
+}
+
+/// A maparea with a negative origin, or a size that pushes `x + width` past
+/// `i32::MAX`, must give a rectangle and not panic.
+#[test]
+fn shape_to_pdf_rect_handles_negative_and_extreme_origins() {
+    use crate::annotation::{AreaRect, Shape};
+    let shape = Shape::Rect(AreaRect {
+        x: -100,
+        y: -50,
+        width: 200,
+        height: 100,
+    });
+    let (x1, y1, x2, y2) = shape_to_pdf_rect(&shape, 72.0, 360.0).unwrap();
+    assert!((x1 + 100.0).abs() < 0.01 && (y1 + 50.0).abs() < 0.01);
+    assert!((x2 - 100.0).abs() < 0.01 && (y2 - 50.0).abs() < 0.01);
+
+    let huge = Shape::Rect(AreaRect {
+        x: i32::MAX,
+        y: i32::MIN,
+        width: u32::MAX,
+        height: u32::MAX,
+    });
+    assert!(shape_to_pdf_rect(&huge, 72.0, 360.0).is_some());
+}
+
+/// A page whose ANTz holds a link with a negative origin converts to PDF.
+#[test]
+fn djvu_to_pdf_with_negative_origin_link_does_not_panic() {
+    use crate::annotation::{self as ann, Annotation, AreaRect, MapArea};
+    use crate::djvu_document::DjVuDocument;
+    use crate::iff::{self as iff_mod, Chunk, DjvuFile};
+    let negative = MapArea::new(ann::Shape::Rect(AreaRect {
+        x: -20,
+        y: -10,
+        width: 100,
+        height: 50,
+    }))
+    .with_url("https://example.com".to_string());
+    let huge = MapArea::new(ann::Shape::Poly(vec![
+        (i32::MIN, i32::MIN),
+        (i32::MAX, i32::MAX),
+        (0, i32::MAX),
+    ]))
+    .with_url("https://example.com/huge".to_string());
+    let ant_data = ann::encode_annotations_bzz(&Annotation::default(), &[negative, huge]);
+    let mut info = vec![0u8; 10];
+    info[1] = 100;
+    info[3] = 100;
+    let bytes = iff_mod::emit(&DjvuFile {
+        root: Chunk::Form {
+            secondary_id: *b"DJVU",
+            length: 0,
+            children: vec![
+                Chunk::Leaf {
+                    id: *b"INFO",
+                    data: info,
+                },
+                Chunk::Leaf {
+                    id: *b"ANTz",
+                    data: ant_data,
+                },
+            ],
+        },
+    });
+    let doc = DjVuDocument::parse(&bytes).expect("synthetic doc must parse");
+    let pdf = djvu_to_pdf(&doc, &PdfOptions::default()).expect("negative-origin link must convert");
+    let s = String::from_utf8_lossy(&pdf);
+    assert!(s.contains("/Annots"));
+    assert!(s.contains("https://example.com/huge"));
 }
 
 // ── px_to_pt ─────────────────────────────────────────────────────────────
@@ -1258,7 +1328,7 @@ fn djvu_to_pdf_with_hyperlinks_produces_annots() {
     let maparea = MapArea {
         url: "https://example.com".to_string(),
         description: String::new(),
-        shape: ann::Shape::Rect(ann::Rect {
+        shape: ann::Shape::Rect(ann::AreaRect {
             x: 0,
             y: 0,
             width: 100,
