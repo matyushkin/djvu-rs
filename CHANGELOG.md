@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.3...v1.0.0) (2026-12-17)
+
+
+### Bug Fixes
+
+* render PNG at the page's own resolution for --dpi 0, and stop an overflow in the text encoder ([#1072](https://github.com/matyushkin/djvu-rs/issues/1072)) ([0297113](https://github.com/matyushkin/djvu-rs/commit/0297113a1827bdae9c548b80a10d756f0cc99462))
+
 ## [1.0.0-rc.3](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.2...v1.0.0-rc.3) (2026-12-17)
 
 
