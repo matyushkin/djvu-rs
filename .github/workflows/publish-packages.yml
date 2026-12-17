@@ -477,6 +477,9 @@ jobs:
       - name: Install Playwright Chromium
         run: |
           npm install --no-save playwright@1.53.0
+          # This job checks out the released ref, which can be older than
+          # the script.
+          if [ -x scripts/ci_apt_update.sh ]; then scripts/ci_apt_update.sh; fi
           npx playwright install --with-deps chromium
 
       - name: Browser smoke

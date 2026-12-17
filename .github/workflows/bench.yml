@@ -732,7 +732,7 @@ jobs:
         with:
           key: callgrind-x86-bisect
       - name: Install Valgrind
-        run: sudo apt-get update && sudo apt-get install --yes valgrind
+        run: scripts/ci_apt_update.sh && sudo apt-get install --yes valgrind
       - name: Bisect target features
         run: bash scripts/x86_feature_callgrind.sh
       - name: Upload bisect results
@@ -760,7 +760,7 @@ jobs:
         with:
           key: callgrind-ubuntu
       - name: Install Valgrind
-        run: sudo apt-get update && sudo apt-get install --yes valgrind
+        run: scripts/ci_apt_update.sh && sudo apt-get install --yes valgrind
       - name: Count instructions
         run: |
           cargo build --release --example callgrind_workload

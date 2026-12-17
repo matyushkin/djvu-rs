@@ -69,7 +69,7 @@ jobs:
 
       - name: Install pinned DjVuLibre
         run: |
-          sudo apt-get update
+          scripts/ci_apt_update.sh
           sudo apt-get install -y --no-install-recommends djvulibre-bin
           banner="$(ddjvu --help 2>&1 | head -1)"
           package="$(dpkg-query --show --showformat='${Version}' djvulibre-bin)"
