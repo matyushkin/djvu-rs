@@ -133,9 +133,9 @@ because those writers have no best-effort mode.
 
 `--layer` other than `composite` writes PNG only, so it is refused together with
 `--format pdf`, `epub` or `cbz`. `--page` is never combined with `--all`.
-PDF, EPUB and CBZ never upscale: a `--dpi` above the page's own resolution
-gives the page's own resolution, and `--dpi 0` means the resolution stored in
-the file. PNG renders at the DPI you give.
+In every format, `--dpi 0` means the resolution stored in the file. PDF, EPUB
+and CBZ never upscale: a `--dpi` above the page's own resolution gives the
+page's own resolution. PNG renders at the DPI you give.
 
 `--rotate none` and the default `--dpi 150` are always accepted. PDF and EPUB
 have no page selection or rotation yet, so those two options are refused there

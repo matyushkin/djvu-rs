@@ -234,3 +234,39 @@ fn render_cbz_honours_page_dpi_and_rotate() {
 
     assert!(out.exists());
 }
+
+/// `--dpi 0` is the page's own resolution in every format; PNG wrote a 1x1
+/// image instead.
+#[test]
+fn render_png_dpi_zero_is_the_pages_own_resolution() {
+    fn png_size(path: &std::path::Path) -> (u32, u32) {
+        let bytes = std::fs::read(path).unwrap();
+        let be = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        (be(16), be(20))
+    }
+    let file = corpus("watchmaker.djvu");
+    let data = std::fs::read(&file).unwrap();
+    let doc = djvu_rs::DjVuDocument::parse(&data).unwrap();
+    let page = doc.page(0).unwrap();
+    let own = (u32::from(page.width()), u32::from(page.height()));
+
+    let dir = tempfile::tempdir().unwrap();
+    let single = dir.path().join("page.png");
+    let all = dir.path().join("all");
+    for (args, out) in [
+        (&["--dpi", "0"][..], &single),
+        (&["--dpi", "0", "--all"], &all),
+    ] {
+        Command::cargo_bin("djvu")
+            .unwrap()
+            .arg("render")
+            .arg(&file)
+            .args(args)
+            .arg("-o")
+            .arg(out)
+            .assert()
+            .success();
+    }
+    assert_eq!(png_size(&single), own);
+    assert_eq!(png_size(&all.join("page_0001.png")), own);
+}

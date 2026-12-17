@@ -541,7 +541,7 @@ impl Default for AlignedRefine {
     /// The settings of [`encode_jb2_lossless`]: [`AlignedRefine::LOSSLESS`].
     /// They are the measured, shipped choice; there is no neutral "off"
     /// value, because "no refinement" is `None` in
-    /// [`Jb2EncodeOptions::aligned_refine`].
+    /// `Jb2EncodeOptions::aligned_refine` (feature `experimental`).
     fn default() -> Self {
         Self::LOSSLESS
     }

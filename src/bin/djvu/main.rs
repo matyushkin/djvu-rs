@@ -141,8 +141,9 @@ enum Cmd {
         /// Render all pages.
         #[arg(long, conflicts_with = "page")]
         all: bool,
-        /// Output DPI. Default: 150. PDF, EPUB and CBZ never upscale: a value
-        /// above the page's own resolution gives the page's own resolution.
+        /// Output DPI. Default: 150. 0 means the page's own resolution. PDF,
+        /// EPUB and CBZ never upscale: a value above the page's own
+        /// resolution gives the page's own resolution.
         /// Not allowed with --layer other than composite (layers are written
         /// at their stored resolution).
         #[arg(short, long)]

@@ -75,10 +75,11 @@ fn encode_zone(
 
     // Convert from top-left to bottom-left coordinates
     // bl_y = page_height - (tl_y + height)
-    let abs_x = zone.rect.x as i32;
-    let abs_y = (page_height as i32).saturating_sub(zone.rect.y as i32 + zone.rect.height as i32);
-    let width = zone.rect.width as i32;
-    let height = zone.rect.height as i32;
+    // i64 holds every sum and difference of the u32 box values below.
+    let abs_x = i64::from(zone.rect.x);
+    let width = i64::from(zone.rect.width);
+    let height = i64::from(zone.rect.height);
+    let abs_y = i64::from(page_height) - (i64::from(zone.rect.y) + height);
 
     // Find text_start: byte offset of zone.text within full_text. Search from
     // where the zone can begin (end of the previous sibling, else start of the
@@ -94,8 +95,8 @@ fn encode_zone(
         .and_then(|rest| rest.find(&zone.text))
         .map(|offset| search_from + offset)
         .or_else(|| full_text.find(&zone.text))
-        .unwrap_or(0) as i32;
-    let text_len = zone.text.len() as i32;
+        .unwrap_or(0) as i64;
+    let text_len = zone.text.len() as i64;
 
     // Apply inverse delta encoding to match DjVuLibre `DjVuTXT::Zone::decode`
     // (and text.rs `parse_zone`): a sibling is relative to the previous
@@ -132,7 +133,7 @@ fn encode_zone(
     write_i24(buf, text_len);
 
     // Children count (i24)
-    write_i24(buf, zone.children.len() as i32);
+    write_i24(buf, zone.children.len() as i64);
 
     // Context for children
     let ctx = ZoneCtx {
@@ -160,12 +161,12 @@ fn encode_zone(
 
 #[derive(Clone)]
 struct ZoneCtx {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    text_start: i32,
-    text_len: i32,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    text_start: i64,
+    text_len: i64,
 }
 
 fn write_u24(buf: &mut Vec<u8>, val: u32) {
@@ -174,13 +175,13 @@ fn write_u24(buf: &mut Vec<u8>, val: u32) {
     buf.push(val as u8);
 }
 
-fn write_i16_biased(buf: &mut Vec<u8>, val: i32) {
+fn write_i16_biased(buf: &mut Vec<u8>, val: i64) {
     let biased = (val + 0x8000) as u16;
     buf.push((biased >> 8) as u8);
     buf.push(biased as u8);
 }
 
-fn write_i24(buf: &mut Vec<u8>, val: i32) {
+fn write_i24(buf: &mut Vec<u8>, val: i64) {
     let v = val as u32;
     buf.push((v >> 16) as u8);
     buf.push((v >> 8) as u8);
@@ -407,5 +408,50 @@ mod tests {
             line.children.iter().map(|w| w.rect.x).collect::<Vec<_>>(),
             [0, 30, 60]
         );
+    }
+
+    /// Box values that do not fit the 16-bit fields are truncated, as the docs
+    /// say. They must not overflow on the way: a debug build panicked here.
+    #[test]
+    fn box_values_out_of_range_are_truncated_without_overflow() {
+        let huge = |kind, children| TextZone {
+            kind,
+            rect: Rect {
+                x: u32::MAX,
+                y: u32::MAX,
+                width: u32::MAX,
+                height: u32::MAX,
+            },
+            text: "a".into(),
+            children,
+        };
+        // Each child list has a first child (delta to the parent) and a
+        // sibling (delta to the previous one), for both sibling rules.
+        for kind in [TextZoneKind::Line, TextZoneKind::Word] {
+            let at_origin = TextZone {
+                rect: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                },
+                ..huge(kind, vec![])
+            };
+            for page_height in [0, 100, i32::MAX as u32, u32::MAX] {
+                for children in [
+                    vec![huge(kind, vec![]), at_origin.clone()],
+                    vec![at_origin.clone(), huge(kind, vec![])],
+                ] {
+                    let count = children.len();
+                    let layer = TextLayer {
+                        text: "a".into(),
+                        zones: vec![huge(TextZoneKind::Page, children)],
+                    };
+                    let encoded = encode_text_layer(&layer, page_height);
+                    // u24 length + "a" + version, then 17 bytes for each zone.
+                    assert_eq!(encoded.len(), 3 + 1 + 1 + 17 * (1 + count));
+                }
+            }
+        }
     }
 }
