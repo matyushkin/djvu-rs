@@ -162,7 +162,13 @@ pub struct Annotation {
     pub background: Option<Color>,
     /// Zoom level (percentage, e.g. 100 = 100%).
     pub zoom: Option<u32>,
-    /// Display mode string (e.g. "color", "bw", "fore", "back").
+    /// The DjVuLibre display mode, as the word after `mode` in `(mode …)`:
+    /// `color`, `bw`, `fore` or `back`. Encoded as `(mode <value>)`.
+    ///
+    /// The string is the contract. The parser keeps the word as written and
+    /// does not check it against this list, so an unknown word round-trips
+    /// unchanged. The encoder writes the string as is, without quotes: use a
+    /// single word with no spaces or parentheses.
     pub mode: Option<String>,
     /// Every other top-level form as S-expression text, in source order
     /// (`(metadata …)`, `(align center top)`, `(zoom page)`, …). Encoded back
@@ -281,6 +287,10 @@ impl Annotation {
 ///
 /// This is a pure parser: BZZ decompression for `ANTz` is handled upstream by
 /// [`DjVuPage::chunk_payload`](crate::DjVuPage::chunk_payload).
+///
+/// The result is a pair. The [`Annotation`] holds the page-level forms
+/// (background, zoom, mode, and everything else in `extra`). The
+/// `Vec<MapArea>` holds every `(maparea …)` form, in source order.
 pub fn parse_annotations(data: &[u8]) -> Result<(Annotation, Vec<MapArea>), AnnotationError> {
     let text = crate::lenient_text::decode_lossy(data);
     parse_annotation_text(&text)

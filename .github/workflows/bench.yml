@@ -213,9 +213,22 @@ jobs:
         id: samerunner
         run: |
           set +e
+          # The merge base is built in a directory whose path is as long as
+          # this one: the same path with another last character. The benches
+          # embed their directory path (`env!("CARGO_MANIFEST_DIR")`). With
+          # `../base-src` the path was one byte longer, the code that copies
+          # it grew, and almost every function moved by 32 bytes. The two
+          # builds then differed in code layout even for the same source, and
+          # the gate reported that as regressions (BENCH_BASE_PATH_LENGTH in
+          # PERF_EXPERIMENTS.md).
+          base_src="${GITHUB_WORKSPACE%?}_"
+          if [ "$base_src" = "$GITHUB_WORKSPACE" ]; then base_src="${GITHUB_WORKSPACE%?}-"; fi
           git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-          git worktree add ../base-src "${{ github.event.pull_request.base.sha }}"
-          pushd ../base-src
+          git worktree add "$base_src" "${{ github.event.pull_request.base.sha }}"
+          # Cargo.lock is not in git. Give the merge base the versions that
+          # this build resolved, so both sides use the same dependencies.
+          cp Cargo.lock "$base_src/Cargo.lock" 2>/dev/null || true
+          pushd "$base_src"
           cargo bench --bench codecs -- --output-format bencher > /dev/null || true
           cargo bench --bench render --features pdf -- --output-format bencher > /dev/null || true
           popd
@@ -223,12 +236,12 @@ jobs:
           # exits 0. Here that would mean the merge base failed to build or
           # bench, and passing on it would fail open — report bad input.
           rm -f suspects.txt
-          if [ -z "$(find ../base-src/target/criterion -name estimates.json -path '*/new/*' -print -quit 2>/dev/null)" ]; then
+          if [ -z "$(find "$base_src/target/criterion" -name estimates.json -path '*/new/*' -print -quit 2>/dev/null)" ]; then
             echo "Merge base produced no Criterion results on this runner." | tee samerunner_comment.md
             samerunner_exit=2
           else
             python3 scripts/bench_compare.py \
-              ../base-src/target/criterion \
+              "$base_src/target/criterion" \
               target/criterion \
               --suspects-out suspects.txt \
               --title "Same-runner comparison (merge base rebuilt and fully re-run on this runner)" \
@@ -266,9 +279,14 @@ jobs:
           filter=$(paste -sd'|' suspects.txt | sed 's/[^a-zA-Z0-9_|\/]/./g')
           echo "suspect filter: $filter"
           # The same-runner full baseline step may already have built it.
-          if [ ! -d ../base-src ]; then
+          # Same path length as this directory: see the comment in the
+          # same-runner full baseline step.
+          base_src="${GITHUB_WORKSPACE%?}_"
+          if [ "$base_src" = "$GITHUB_WORKSPACE" ]; then base_src="${GITHUB_WORKSPACE%?}-"; fi
+          if [ ! -d "$base_src" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-            git worktree add ../base-src "${{ github.event.pull_request.base.sha }}"
+            git worktree add "$base_src" "${{ github.event.pull_request.base.sha }}"
+            cp Cargo.lock "$base_src/Cargo.lock" 2>/dev/null || true
           fi
           # Each bench binary spends about a minute on setup even when the
           # filter selects one bench, so run only the binaries that own a
@@ -313,10 +331,10 @@ jobs:
           rounds="$(cd .. && pwd)/recheck-rounds"
           rm -rf "$rounds"
           for round in 1 2 3; do
-            pushd ../base-src
+            pushd "$base_src"
             run_suspects
             popd
-            snapshot ../base-src/target/criterion "$rounds/base-$round"
+            snapshot "$base_src/target/criterion" "$rounds/base-$round"
             run_suspects
             snapshot target/criterion "$rounds/head-$round"
           done

@@ -19,6 +19,12 @@ use super::*;
 /// No connected-component analysis or symbol dictionary is used.
 /// For substantially better compression on text-heavy bitmaps see
 /// [`encode_jb2_dict`].
+///
+/// ## Size limit
+///
+/// JB2 stores the page size in an 18-bit range. A width or height above
+/// 262 142 pixels is clamped to 262 142 in the stream, so the stream decodes
+/// to a smaller page. The function does not panic and does not report this.
 pub fn encode_jb2(bitmap: &Bitmap) -> Vec<u8> {
     let w = bitmap.width as i32;
     let h = bitmap.height as i32;

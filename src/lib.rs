@@ -642,6 +642,12 @@ impl Error {
 ///
 /// Parsing happens once at construction time. All subsequent `page()` and
 /// `render()` calls reuse the parsed chunk tree with zero re-parsing overhead.
+///
+/// `Document` is the simple facade for opening a file and rendering its pages;
+/// it reports errors as [`Error`]. [`DjVuDocument`] is the full interface:
+/// it gives access to every layer and chunk, and it is what the export,
+/// editing and async APIs take. [`Document::inner`] returns the
+/// `DjVuDocument` behind a `Document`. Both types are stable in 1.x.
 #[cfg(feature = "std")]
 pub struct Document {
     doc: DjVuDocument,
@@ -831,6 +837,9 @@ pub enum ThumbnailStrategy {
 }
 
 /// A page within a DjVu document.
+///
+/// `Page` is the facade type of [`Document`], as [`DjVuPage`] is the full
+/// interface of [`DjVuDocument`]. Both are stable in 1.x.
 #[cfg(feature = "std")]
 pub struct Page<'a> {
     page: &'a DjVuPage,

@@ -18026,3 +18026,72 @@ only 39 s for fuzzing. With 420 s, the worst replay seen (223 s) leaves about
 200 s to fuzz. Replaying only a sample of the corpus was rejected: it would
 skip old inputs. Fuzz runs only on `main`, so PR checks do not slow down.
 The job timeout (20 min) still covers the build and the longer run.
+
+### BENCH_BASE_PATH_LENGTH: the benchmark gate failed PRs that change no code — **Diagnostic, gate fixed** (2026-12-17)
+
+**Issue.** The `Benchmark` check failed on PR #1069, which changes only doc
+comments and markdown, and on the release PR #1043, which changes only the
+version. Both times the same-runner re-check confirmed the rows in all three
+rounds. Why do two builds of the same code differ?
+
+**Approach.** The gate builds the PR in the checkout directory and the merge
+base in `../base-src`. We built the `render` and `codecs` benches from one
+commit (`e0338bc`) in directories with the path lengths of the CI runner:
+`…/djvu-rs` (33 bytes), `…/base-src` (34 bytes) and `…/djvu-r_` (33 bytes).
+All three used one `Cargo.lock`. The target was `x86_64-unknown-linux-gnu`
+with the bench profile (`lto = "fat"`, `codegen-units = 1`, rustc 1.100.0), and
+`--emit=obj` gave one object per bench. We compared section sizes and the
+disassembly. A script then placed the text sections in object order, each at
+its alignment, to model the link. A first run on `x86_64-apple-darwin` used
+linked binaries.
+
+**Numbers.**
+
+Same-runner results of the two PRs that change no code:
+
+| PR | Runner CPU | Full comparison, 81 benches | Re-check, fastest of 3 rounds |
+|---|---|---|---|
+| #1069 (run 50042031383) | AMD EPYC 9V45 | median +0.4 %, 15 rows ≥ +5 %, 10 rows ≤ −5 %, range −7.6…+18.3 % | 14 rows, +5.9…+20.8 % |
+| #1043 | Intel Xeon Platinum 8370C | median +0.3 %, 9 rows ≥ +5 %, 1 row ≤ −5 %, range −7.0…+12.7 % | 5 rows, +5.1…+10.7 % |
+
+The largest row on #1069 was `encode_large/encode_color_page_quality_large`,
+304.07 ms → 367.25 ms.
+
+Objects for Linux, `…/base-src` against `…/djvu-rs`:
+
+| Bench | Sections that differ in size | Text sections that move in the modelled link |
+|---|---|---|
+| `render` | `render::load_doc` 435 → 437 bytes, cold part of `render::benches` 79 248 → 79 280, one string 33 → 34 | 3 485 of 3 617, each by 32 bytes |
+| `codecs` | cold part of `codecs::benches` 104 505 → 104 537, one string 33 → 34 | 3 532 of 3 678, each by 32 bytes |
+
+With the cold sections placed first, as the GNU linker does, 3 606 and 3 667
+sections move. `…/djvu-r_` against `…/djvu-rs`: no section differs in size and
+no section moves. 21 and 23 disassembly lines differ; they hold the bytes of
+the path.
+
+On macOS (linked binaries, path lengths 23 and 31) three functions of the
+bench crate differ in size and 80 of 3 089 later functions keep their address
+modulo 64. With equal path lengths all 3 456 symbols have the same address.
+
+**Findings.** The benches build their input paths with
+`env!("CARGO_MANIFEST_DIR")`, so the directory path is a constant in the
+code. With a path that is one byte longer, the cold part of the `benches`
+function of each bench is 32 bytes larger. Almost every function after it
+starts 32 bytes later, on the other half of a 64-byte cache line. The two builds of the same source then have different code layout. The
+layout is the same in every round, so three rounds confirm the rows. On
+#1069 the rows went both ways (15 slower, 10 faster), which fits layout and
+not a slower build. `Cargo.lock` is not in git; two local checkouts had
+resolved `zune-jpeg` 0.5.15 and 0.5.17, and their binaries differed in many
+functions.
+
+**Decision.** Kept: the gate builds the merge base in a directory whose path
+has the length of the checkout path (the same path with `_` as the last
+character) and copies the `Cargo.lock` of the PR build into it.
+
+**Reason.** Equal path lengths give the same layout for the same source, so a
+PR that changes no code has nothing to report. The path stays in the benches:
+they need it to find the corpus, and the gate is the only place that compares
+two directories. Not measured: bench times on a CI runner with the fix. The
+modelled link is not the real linker. PRs #1062 and #1063 were also red, but
+they change code, so they do not isolate this cause. A PR that changes code
+still moves code, so the note about code layout stays in the re-check comment.

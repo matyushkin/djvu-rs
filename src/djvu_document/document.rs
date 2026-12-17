@@ -240,6 +240,12 @@ impl DjVuDocument {
     ///
     /// The older [`Self::parse_with_resolver`] API remains available for
     /// callers whose resolver is keyed only by a string page name.
+    ///
+    /// This function takes no [`ParseOptions`](crate::resource_limits::ParseOptions):
+    /// it checks no resource limits, and the returned document carries none
+    /// ([`resource_limits`](Self::resource_limits) is `None` for an indirect
+    /// document). To apply limits, use
+    /// [`Self::parse_with_resolver_and_options`].
     pub fn parse_with_component_resolver<R>(data: &[u8], resolver: &R) -> Result<Self, DocError>
     where
         R: ComponentResolver + ?Sized,

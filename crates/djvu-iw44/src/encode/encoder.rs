@@ -56,6 +56,11 @@ pub(super) fn ycbcr_row(src: &[u8], y_row: &mut [i16], cb_row: &mut [i16], cr_ro
 /// Encode a color [`Pixmap`] into BG44 chunk payloads (one `Vec<u8>` per chunk).
 ///
 /// Wrap each chunk in a `BG44` IFF chunk tag before embedding in a DjVu file.
+///
+/// The chunk header stores the width and height as 16-bit values. A side above
+/// 65 535 pixels is truncated there (to its low 16 bits), so the stream does
+/// not decode to the input. The function does not panic and does not report
+/// this.
 pub fn encode_iw44_color(pixmap: &Pixmap, opts: &Iw44EncodeOptions) -> Vec<Vec<u8>> {
     let w = pixmap.width as usize;
     let h = pixmap.height as usize;
@@ -190,6 +195,11 @@ pub fn encode_iw44_color(pixmap: &Pixmap, opts: &Iw44EncodeOptions) -> Vec<Vec<u
 
 #[cfg(feature = "std")]
 /// Encode a grayscale [`GrayPixmap`] into BG44/FG44 chunk payloads.
+///
+/// The chunk header stores the width and height as 16-bit values. A side above
+/// 65 535 pixels is truncated there (to its low 16 bits), so the stream does
+/// not decode to the input. The function does not panic and does not report
+/// this.
 pub fn encode_iw44_gray(pixmap: &GrayPixmap, opts: &Iw44EncodeOptions) -> Vec<Vec<u8>> {
     let w = pixmap.width as usize;
     let h = pixmap.height as usize;

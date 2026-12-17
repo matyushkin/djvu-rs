@@ -43,6 +43,18 @@ pub const BUNDLE_DEFAULT_DPI: u16 = 300;
 /// value), no `TH44` chunks are emitted and output is identical to the
 /// previous behaviour.
 ///
+/// # Panics
+///
+/// Panics when the bundle needs more than 65 535 components (one per page,
+/// plus one for a shared dictionary) or more than 4 GiB: the DJVM directory
+/// cannot hold them.
+///
+/// # Size limits
+///
+/// Each page's `INFO` chunk stores the page width and height as 16-bit values.
+/// A page side above 65 535 pixels is truncated there. The page-size limit of
+/// [`encode_jb2`] applies to the `Sjbz` stream.
+///
 /// [`Jb2Dict`]: crate::jb2::Jb2Dict
 pub fn encode_djvm_bundle_jb2(
     pages: &[Bitmap],
@@ -58,6 +70,8 @@ pub fn encode_djvm_bundle_jb2(
 /// Pass `with_thumbnails: true` to embed a `TH44` grayscale thumbnail in
 /// each page's `FORM:DJVU`; `false` is identical to
 /// [`encode_djvm_bundle_jb2`].
+///
+/// The panic and size limits of [`encode_djvm_bundle_jb2`] apply.
 pub fn encode_djvm_bundle_jb2_with_thumbnails(
     pages: &[Bitmap],
     shared_dict_page_threshold: usize,
@@ -72,6 +86,8 @@ pub fn encode_djvm_bundle_jb2_with_thumbnails(
 /// dictionary instead of running [`cluster_shared_symbols`]. Lets callers
 /// drive cluster selection (e.g. corpus benchmarks measuring different
 /// Hamming thresholds) while reusing the IFF/DIRM emission logic.
+///
+/// The panic and size limits of [`encode_djvm_bundle_jb2`] apply.
 pub fn encode_djvm_bundle_jb2_with_shared(
     pages: &[Bitmap],
     shared: &[Bitmap],
@@ -82,6 +98,8 @@ pub fn encode_djvm_bundle_jb2_with_shared(
 
 /// Like [`encode_djvm_bundle_jb2_with_shared`] but with explicit thumbnail
 /// control.
+///
+/// The panic and size limits of [`encode_djvm_bundle_jb2`] apply.
 pub fn encode_djvm_bundle_jb2_with_shared_and_thumbnails(
     pages: &[Bitmap],
     shared: &[Bitmap],

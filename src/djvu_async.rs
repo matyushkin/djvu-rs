@@ -375,6 +375,17 @@ where
 ///
 /// A closure `Fn(ComponentId) -> impl Future<Output = Result<Vec<u8>,
 /// ComponentResolveError>>` implements this trait.
+///
+/// # `Send`
+///
+/// The trait does not require the returned future to be `Send`. The browser
+/// (`wasm32`) resolver awaits a JavaScript promise, and a JavaScript value is
+/// not `Send`. For a concrete resolver whose future is `Send`,
+/// [`LazyIndirectDocument::page_async`] also returns a `Send` future, so
+/// `tokio::spawn` accepts it. If the resolver future holds a value that is not
+/// `Send`, drive `page_async` on one thread, for example with
+/// `tokio::task::LocalSet::spawn_local` or `block_on`. Code that is generic
+/// over `AsyncComponentResolver` cannot assume `Send`.
 pub trait AsyncComponentResolver {
     /// Return the complete IFF bytes of one external component.
     fn resolve(
@@ -654,6 +665,12 @@ fn parse_lazy_dirm(data: &[u8]) -> Result<Vec<LazyDirmEntry>, AsyncLazyError> {
 /// For documents that aren't bundled DJVM (single-page DJVU, indirect DJVM,
 /// or anything without a DIRM in the first chunk), this falls back to the
 /// Phase 1 buffered-read behavior — there's nothing useful to stream.
+///
+/// **This function does not stream page by page.** It reads the whole
+/// document into memory, then parses all of it, and returns only when every
+/// byte has arrived. Only the head is read in two steps. To read pages on
+/// demand, use [`from_async_reader_lazy`] (bundled documents) or
+/// [`LazyIndirectDocument`] (indirect documents).
 ///
 /// # Errors
 ///
