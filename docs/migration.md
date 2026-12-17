@@ -29,7 +29,7 @@ API, so a requirement of `djvu-rs = "1"` selects every later `1.x` release.
 | [0.38.0](#0380) | renders pages that carry a rotation, uses `render_into` or `render_region`, writes metadata, exports PDF, or matches on `DjvmError` |
 | [0.45.0](#0450) | builds with Rust older than 1.89 |
 | [0.46.0](#0460) | enables the feature `ocr-neural` or `ocr-neural-candle`, or runs `djvu ocr --backend candle` |
-| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature; matches on `MutError::ComponentResolve` or `ComponentMalformed`, passes a resolver to `from_indirect_resolved`, or returns the error of a `png_io` function as `Box<dyn Error>` |
+| [1.0.0](#100) | calls an item with a deprecation note: a `render_*` function other than `render_pixmap`, `RenderOptions::scale`, `Pixmap::new` or `OcrExportError`; in the Python and npm packages, a render method other than `render` and `render_request`; builds an options struct such as `RenderOptions` with a struct literal; builds `Annotation` or `MapArea` with a struct literal; copies `ParseOptions`, `IngestPolicy` or another options struct that lost `Copy`; passes an `f32` to `with_max_ssim_loss`; implements `OcrBackend` for a type that is not `Send + Sync`; matches on an options enum without a `_` arm; uses the module name `bzz_new` or `iw44_new`; calls a PDF export function, or sets the size of a PDF, EPUB, CBZ or TIFF export (`output_dpi`, `scale`, `adaptive`); enables the `image` feature; calls `semantic_diff`; matches on `MutError::ComponentResolve` or `ComponentMalformed`, passes a resolver to `from_indirect_resolved`, or returns the error of a `png_io` function as `Box<dyn Error>` |
 
 The calls below did not change between 0.30 and 0.45. Code that uses nothing
 else compiles after the version bump alone:
@@ -810,7 +810,7 @@ crate needs a `_` arm. Naming a variant to build a value did not change.
 | `editor` | `EditOperation`, `EditOperationKind`, `EditTarget` |
 | `djvm` | `UnreachablePolicy`, `DjvmSpool` |
 | crate root | `ComponentNodeKind`, `ThumbnailStrategy`, `ComponentKind` |
-| `semantic_diff` | `PlaneStatus` |
+| `semantic_diff` | `Plane`, `PlaneStatus` |
 
 Before:
 
@@ -1937,6 +1937,65 @@ Two messages no longer name a CLI flag. The ICC message names
 `IccHandling::Reject` and `IccHandling::Ignore`. The message for a TIFF
 input without the feature names the `tiff` Cargo feature. The `djvu` command
 adds the `--icc reject` hint to its own output.
+
+### `semantic_diff` names its planes with an enum
+
+`semantic_diff` named the compared planes (the layers of a document) with
+strings. A typo compiled and was ignored. It now takes a `Plane` enum, and
+the filter lives in a `SemanticDiffOptions` struct, built like the other
+options structs.
+
+| Before | After |
+|--------|-------|
+| `semantic_diff(a, b, None)` | `semantic_diff(a, b, &SemanticDiffOptions::default())` |
+| `semantic_diff(a, b, Some(&planes))`, `planes: Vec<String>` | `semantic_diff(a, b, &options)`, `options.with_planes(Some(planes))`, `planes: Vec<Plane>` |
+| `PlaneDiff::plane: &'static str` | `PlaneDiff::plane: Plane` |
+| `semantic_diff::PLANES` | `Plane::ALL` |
+
+`Plane` is `#[non_exhaustive]`: a `match` on it needs a `_` arm. Its names did
+not change. `Plane::as_str`, `Display` and `FromStr` give and read the same
+strings as before (`pages`, `text`, `annotations`, `metadata`, `bookmarks`,
+`component_graph`). `FromStr` returns a `ParsePlaneError` for any other name.
+The old function skipped an unknown name without a word.
+
+Before:
+
+```rust,compile_fail
+use djvu_rs::semantic_diff::semantic_diff;
+
+fn compare(a: &[u8], b: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let planes = vec!["text".to_string(), "metadata".to_string()];
+    let diff = semantic_diff(a, b, Some(&planes))?;
+    for plane in &diff.planes {
+        println!("{}: {:?}", plane.plane, plane.status);
+    }
+    Ok(())
+}
+```
+
+After:
+
+```rust
+use djvu_rs::semantic_diff::{Plane, SemanticDiffOptions, semantic_diff};
+
+fn compare(a: &[u8], b: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let options = SemanticDiffOptions::default()
+        .with_planes(Some(vec![Plane::Text, Plane::Metadata]));
+    let diff = semantic_diff(a, b, &options)?;
+    for plane in &diff.planes {
+        // `Display` prints the same name as before.
+        println!("{}: {:?}", plane.plane, plane.status);
+    }
+    Ok(())
+}
+# let _ = compare;
+```
+
+The result still lists the planes in canonical order, each at most once.
+
+The `djvu diff` command accepts the same plane names and prints them the same
+way, in text and in JSON. `djvu diff --plane layout` used to compare nothing
+and exit with 0. It now fails with exit code 2 and lists the known names.
 
 ## Fixes that change results
 

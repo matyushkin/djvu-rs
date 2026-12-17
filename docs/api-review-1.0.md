@@ -80,7 +80,7 @@ should land. *Status* is filled in as pull requests merge.
 | E8 | `fgbz_encode::decode_fgbz` is a decoder in an encoder module. | `pub(crate)`. | |
 | E9 | `text_encode` is the only parse/encode pair split across modules. | Move into `text`. | |
 | E10 | `validate::*` re-exports `resource_limits` (third path). | Remove the re-export. | #1063 |
-| E11 | `semantic_diff::PLANES: [&str; 6]`, `PlaneDiff::plane: &str`, `planes: Option<&[String]>`. | `#[non_exhaustive] enum Plane` and an options struct. | |
+| E11 | `semantic_diff::PLANES: [&str; 6]`, `PlaneDiff::plane: &str`, `planes: Option<&[String]>`. | `#[non_exhaustive] enum Plane` and an options struct. | #1066 |
 | E12 | `LazyDocument` has three constructors; `load_document_async_streaming` does not stream. | One constructor; rename. | |
 
 ## F. Types that will need to grow

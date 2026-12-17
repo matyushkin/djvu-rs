@@ -80,3 +80,79 @@ fn diff_unreadable_input_exits_two() {
         .assert()
         .code(2);
 }
+
+#[test]
+fn diff_json_names_planes_by_their_released_strings() {
+    let file = fixture("DjVu3Spec_bundled.djvu");
+    let assert = Command::cargo_bin("djvu")
+        .unwrap()
+        .args([
+            "diff",
+            file.to_str().unwrap(),
+            file.to_str().unwrap(),
+            "--json",
+        ])
+        .assert()
+        .success();
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    let json: serde_json::Value = serde_json::from_str(stdout.trim()).expect("valid JSON");
+    let names: Vec<&str> = json["planes"]
+        .as_array()
+        .expect("planes array")
+        .iter()
+        .map(|plane| plane["plane"].as_str().expect("plane name is a string"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "pages",
+            "text",
+            "annotations",
+            "metadata",
+            "bookmarks",
+            "component_graph"
+        ]
+    );
+}
+
+#[test]
+fn diff_plane_filter_keeps_canonical_order() {
+    let file = fixture("DjVu3Spec_bundled.djvu");
+    let assert = Command::cargo_bin("djvu")
+        .unwrap()
+        .args([
+            "diff",
+            file.to_str().unwrap(),
+            file.to_str().unwrap(),
+            "--plane",
+            "component_graph",
+            "--plane",
+            "pages",
+        ])
+        .assert()
+        .success();
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    assert_eq!(stdout.trim(), "pages: match\ncomponent_graph: match");
+}
+
+#[test]
+fn diff_unknown_plane_is_refused_with_the_known_names() {
+    let file = fixture("DjVu3Spec_bundled.djvu");
+    let assert = Command::cargo_bin("djvu")
+        .unwrap()
+        .args([
+            "diff",
+            file.to_str().unwrap(),
+            file.to_str().unwrap(),
+            "--plane",
+            "layout",
+        ])
+        .assert()
+        .code(2);
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+    assert!(
+        stderr.contains("unknown plane 'layout'"),
+        "stderr: {stderr}"
+    );
+    assert!(stderr.contains("component_graph"), "stderr: {stderr}");
+}
