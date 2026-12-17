@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.3](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.2...v1.0.0-rc.3) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** rename annotation::Rect to AreaRect and make maparea coordinates signed ([#1068](https://github.com/matyushkin/djvu-rs/issues/1068))
+* **api:** name the planes of semantic_diff with an enum ([#1066](https://github.com/matyushkin/djvu-rs/issues/1066))
+* **api:** keep the error source in MutError and make png_io errors Send + Sync ([#1065](https://github.com/matyushkin/djvu-rs/issues/1065))
+* **api:** let annotation, OCR and options types grow after 1.0 ([#1064](https://github.com/matyushkin/djvu-rs/issues/1064))
+* **api:** remove duplicate names and options that do nothing ([#1063](https://github.com/matyushkin/djvu-rs/issues/1063))
+* **api:** take internal helpers out of the stable API ([#1062](https://github.com/matyushkin/djvu-rs/issues/1062))
+* **api:** the Cargo feature `image` is now `image-0_25`. Rename it in the feature list of your `Cargo.toml`.
+* **api:** PDF entry points are renamed. `djvu_to_pdf(doc)` is now `djvu_to_pdf(doc, &PdfOptions)`; `djvu_to_pdf_with_options` is removed; `djvu_to_pdf_to_writer[_with_observer]` is now `djvu_to_pdf_writer[_with_observer]`; `djvu_to_pdf_to_async_writer` is now `djvu_to_pdf_async_writer`.
+* **export:** choose the pages of a PDF, EPUB or TIFF export ([#1056](https://github.com/matyushkin/djvu-rs/issues/1056))
+* **api:** `Iw44Image::width` and `Iw44Image::height` are methods, not fields. Add `()` to each read.
+* **api:** the fields of `djvu_zp::ZpDecoder` are private. Decode through `decode_bit`, `decode_passthrough` and `decode_passthrough_iw44`; read the position through `is_exhausted` and `synthetic_bytes`.
+* **api:** CbzError::Zip and EpubError::Zip carry export_control::ZipWriteError, and From<zip::result::ZipError> is gone for both enums. cbz::write_pages and cbz::write_pages_with_observer are removed; use cbz::djvu_to_cbz_writer or cbz::djvu_to_cbz_writer_with_observer.
+* **api:** MmapDocument::open and MmapDocument::open_indirect are unsafe functions. Call them in an unsafe block, or read the file with std::fs::read and call DjVuDocument::parse.
+* **api:** a match on ComponentKind or semantic_diff::PlaneStatus outside the crate needs a wildcard arm.
+
+### Features
+
+* **api:** keep the error source in MutError and make png_io errors Send + Sync ([#1065](https://github.com/matyushkin/djvu-rs/issues/1065)) ([8b0a60b](https://github.com/matyushkin/djvu-rs/commit/8b0a60b5b098606fa29c5ab0d87de06704322303))
+* **api:** keep the zip crate out of the CBZ and EPUB API ([#1047](https://github.com/matyushkin/djvu-rs/issues/1047)) ([2172fbe](https://github.com/matyushkin/djvu-rs/commit/2172fbe202cf303a63ddbe5bb9807d206afbf808))
+* **api:** let annotation, OCR and options types grow after 1.0 ([#1064](https://github.com/matyushkin/djvu-rs/issues/1064)) ([e85c29f](https://github.com/matyushkin/djvu-rs/commit/e85c29f79932478094edb6c6a3816adb976aa007))
+* **api:** make ComponentKind and PlaneStatus non-exhaustive ([#1044](https://github.com/matyushkin/djvu-rs/issues/1044)) ([f0105f6](https://github.com/matyushkin/djvu-rs/commit/f0105f6136a1253754484550789fdc27469d2b60))
+* **api:** make Iw44Image width and height read-only ([#1049](https://github.com/matyushkin/djvu-rs/issues/1049)) ([3c5aa1f](https://github.com/matyushkin/djvu-rs/commit/3c5aa1fc094bcf695ad71938f3328a21bc79a7cf))
+* **api:** make MmapDocument::open and open_indirect unsafe ([#1046](https://github.com/matyushkin/djvu-rs/issues/1046)) ([07c477c](https://github.com/matyushkin/djvu-rs/commit/07c477c7cbc1d5128e4a729475174afa3b5f8a6d))
+* **api:** make ZpDecoder registers private ([#1048](https://github.com/matyushkin/djvu-rs/issues/1048)) ([68639ee](https://github.com/matyushkin/djvu-rs/commit/68639eecb31efe4c1b68cbbfe7b5e80a844b50c8))
+* **api:** name the planes of semantic_diff with an enum ([#1066](https://github.com/matyushkin/djvu-rs/issues/1066)) ([cc6a826](https://github.com/matyushkin/djvu-rs/commit/cc6a82654713a30557da4d367ecf80e6843a6a30))
+* **api:** one set of names and one dpi rule for the four export writers ([#1059](https://github.com/matyushkin/djvu-rs/issues/1059)) ([27acf92](https://github.com/matyushkin/djvu-rs/commit/27acf92c49bb45a05f310f8333201650e79a8caf))
+* **api:** remove duplicate names and options that do nothing ([#1063](https://github.com/matyushkin/djvu-rs/issues/1063)) ([849fc30](https://github.com/matyushkin/djvu-rs/commit/849fc3022123104f0d5442064ee0bc53a4aa8025))
+* **api:** rename annotation::Rect to AreaRect and make maparea coordinates signed ([#1068](https://github.com/matyushkin/djvu-rs/issues/1068)) ([e0338bc](https://github.com/matyushkin/djvu-rs/commit/e0338bc342b2a55649a4c7038cd1e62c5b2e9c63))
+* **api:** rename the image feature to image-0_25 ([#1060](https://github.com/matyushkin/djvu-rs/issues/1060)) ([cbb4998](https://github.com/matyushkin/djvu-rs/commit/cbb499841bbc70731cbb80a96705b211e3e78887))
+* **api:** take internal helpers out of the stable API ([#1062](https://github.com/matyushkin/djvu-rs/issues/1062)) ([9d38a3a](https://github.com/matyushkin/djvu-rs/commit/9d38a3a67d5474eee7c66591c725641c350567f8))
+* **cli,python:** opt-in permissive render for damaged pages ([#1055](https://github.com/matyushkin/djvu-rs/issues/1055)) ([27ff07c](https://github.com/matyushkin/djvu-rs/commit/27ff07cdf9b965b4f353a88f212f5f901e36f58c)), closes [#1051](https://github.com/matyushkin/djvu-rs/issues/1051)
+* **export:** choose the pages of a PDF, EPUB or TIFF export ([#1056](https://github.com/matyushkin/djvu-rs/issues/1056)) ([767b1b8](https://github.com/matyushkin/djvu-rs/commit/767b1b8dc7173dd91ae1afddf248e6cd45579465))
+
+
+### Bug Fixes
+
+* **cli:** enable epub in the cli feature; correct stale docs before 1.0 ([#1042](https://github.com/matyushkin/djvu-rs/issues/1042)) ([9e65f32](https://github.com/matyushkin/djvu-rs/commit/9e65f324f29bfc2578564bb9137eb9d4d416201e))
+* **cli:** refuse `djvu render` option combinations it cannot honour ([#1054](https://github.com/matyushkin/djvu-rs/issues/1054)) ([768d240](https://github.com/matyushkin/djvu-rs/commit/768d24092c0317016399762f7fd706895b41e101)), closes [#1050](https://github.com/matyushkin/djvu-rs/issues/1050)
+* **render:** return an error instead of panicking on an oversize pixmap ([#1052](https://github.com/matyushkin/djvu-rs/issues/1052)) ([d94cecf](https://github.com/matyushkin/djvu-rs/commit/d94cecf01b496277471897ba7c3c5277ff8e22a6))
+
 ## [1.0.0-rc.2](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.1...v1.0.0-rc.2) (2026-12-05)
 
 
