@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797479064887,
+  "lastUpdate": 1797481917792,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29176,6 +29176,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 45189000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8b0a60b5b098606fa29c5ab0d87de06704322303",
+          "message": "feat(api)!: keep the error source in MutError and make png_io errors Send + Sync (#1065)\n\nB11: MutError::ComponentResolve and ComponentMalformed dropped their\nsource with map_err(|_| ...). ComponentResolve now carries the resolver's\nerror as a boxed `dyn Error + Send + Sync`. ComponentMalformed carries\nthe IffError when the bytes did not parse, and None for the structural\n\"wrong root FORM\" check. Both variants are now #[non_exhaustive], so a\nlater 1.x release can add a field. from_indirect_resolved (on\nDjVuDocumentMut and IndirectRewritePlan) now needs\nE: Into<Box<dyn Error + Send + Sync>>, the same rule as\nComponentResolveError::Failed. Adding that bound after 1.0.0 would break.\n\nD7 (part): every png_io function, and LazyTiffPages, now return\nBox<dyn Error + Send + Sync>. The ICC and missing-tiff-feature messages\nno longer name CLI flags; the djvu command adds the --icc hint itself.\nThe ingest pixel helpers are handled in a separate change.\n\nAdds tests for the source chain, a Send + Sync contract test for png_io,\nand migration sections for both changes.",
+          "timestamp": "2026-12-17T06:07:20+02:00",
+          "tree_id": "ee96aff029d8c1978e632195a9cd2eea83f2c006",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/8b0a60b5b098606fa29c5ab0d87de06704322303"
+        },
+        "date": 1797481915896,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 143000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7530000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 47025000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45365000,
             "range": "± 0",
             "unit": "ns/iter"
           }
