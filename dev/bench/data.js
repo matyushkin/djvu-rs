@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797476677295,
+  "lastUpdate": 1797479064887,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29128,6 +29128,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 34227000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e85c29f79932478094edb6c6a3816adb976aa007",
+          "message": "feat(api)!: let annotation, OCR and options types grow after 1.0 (#1064)\n\nSeveral public types could not take a new field after 1.0 without a\nbreaking change. This commit closes that gap for the rows below.\n\nF1 (part): Annotation and MapArea are now #[non_exhaustive]. Build them\nwith Annotation::new() and MapArea::new(shape), plus one with_<field>\nmethod per field. TesseractBackend is #[non_exhaustive] too; its\ntessdata_dir field stays public. AlignedRefine is #[non_exhaustive],\nimplements Default (the same as LOSSLESS) and has one with_<field>\nmethod per knob. text::Paragraph, djvu_iff::Form and djvu_iff::IffChunk\nstay as they are: that choice is recorded in the review table.\n\nF3: ParseOptions, CacheBudgetOptions, Iw44EncodeOptions,\nJb2EncodeOptions, IngestPolicy and ValidateOptions no longer implement\nCopy. A later field may not be Copy, so Copy would block it. Callers\nthat reuse a value now call .clone(). Internal PNG and TIFF helpers take\n&IngestPolicy.\n\nF7: OptimizationRequest::max_ssim_loss and with_max_ssim_loss now use\nf64 instead of f32, and so does the CLI flag. The threshold compares\nexactly. A new test checks that a loss equal to the floor keeps the\nre-encode. The redundant floor_given field is removed.\n\nG4: OcrBackend now requires Send + Sync. The trait docs explain the\nbound, and a new test checks that trait objects are Send + Sync.\n\nThe migration guide has one section per breaking change. The review\ntable and the compatibility guide are updated.",
+          "timestamp": "2026-12-17T05:20:21+02:00",
+          "tree_id": "937e54e7f6b8d14acc20091a9b9ee8bd12198a65",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/e85c29f79932478094edb6c6a3816adb976aa007"
+        },
+        "date": 1797479063124,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 142000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7421000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 47099000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45189000,
             "range": "± 0",
             "unit": "ns/iter"
           }
