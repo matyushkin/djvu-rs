@@ -132,9 +132,10 @@ pub(super) fn cmd_render(
     // When the `parallel` feature is enabled and --all is requested for PNG,
     // use rayon-based parallel rendering via the DjVuDocument API. That
     // helper has no permissive mode, so --permissive takes the sequential
-    // path below (which also reuses one pixmap for every page).
+    // path below (which also reuses one pixmap for every page). So does
+    // --dpi 0: the helper takes one DPI for all pages, not each page's own.
     #[cfg(feature = "parallel")]
-    if all && !permissive && matches!(format, Format::Png) {
+    if all && !permissive && dpi != 0 && matches!(format, Format::Png) {
         return render_png_parallel(path, dpi, to_user_rotation(&rotate), output);
     }
 
@@ -403,6 +404,8 @@ pub(super) fn render_page_png(
     pixmap: &mut djvu_rs::Pixmap,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let page = doc.page(idx)?;
+    // 0 is the page's own resolution, as in the PDF, EPUB and CBZ writers.
+    let dpi = if dpi == 0 { u32::from(page.dpi()) } else { dpi };
     let (w, h) = page.size_at_dpi(dpi as f32);
     // Strict unless the user opted in: a conversion tool must not turn a
     // damaged page into a partial image without being asked (#1051).
