@@ -50,7 +50,7 @@ should land. *Status* is filled in as pull requests merge.
 | # | Finding | Change | Status |
 |---|---------|--------|--------|
 | C1 | `zip` 9: `cbz::write_pages*` take `&mut ZipWriter`; `CbzError::Zip`, `EpubError::Zip` and their `From<ZipError>`. | `pub(crate)` the writers, add `djvu_to_cbz_writer_with_observer`; opaque error or `Io`. | #1047 |
-| C2 | `tiff` 0.11: `impl From<tiff::TiffError> for TiffError`. | Remove; convert in a private helper. | |
+| C2 | `tiff` 0.11: `impl From<tiff::TiffError> for TiffError`. | Remove; convert in a private helper. | #1063 |
 | C3 | `image` 0.25: `image_compat` implements `image::ImageDecoder`. | Version the feature (`image-0_25`) or make it experimental; write the third-party rule into §1. **Decided:** the feature is `image-0_25`. | #1060 |
 | C4 | Encoders that cannot fail: `encode_iw44_*`, `encode_jb2*`, `encode_djvm_bundle_jb2*` (`expect`), `smmr::encode_smmr`, `text_encode::encode_text_layer` truncate sizes with `as`. | Return `Result`, or make them `pub(crate)` behind a checked wrapper. | |
 
@@ -72,14 +72,14 @@ should land. *Status* is filled in as pull requests merge.
 |---|---------|--------|--------|
 | E1 | `djvu_tile::TileRect` = `RenderRect` since 1.0; `TileCancelToken` = `CancelToken`. | Type alias or remove; fix the docs. | |
 | E2 | `render_tile`, `render_tile_cached`, `render_tile_with`, `TileRenderControls`, `prefetch_tiles[_cancellable]`, async tile/progressive functions take `RenderOptions` and repeat `RenderRequest`. | One request-based tile entry point (or experimental). | |
-| E3 | `Page::render_with_limits` repeats `Page::render_request`. | Remove. | |
-| E4 | `bzz::decode` aliases `bzz_decode`. | Remove. | |
+| E3 | `Page::render_with_limits` repeats `Page::render_request`. | Remove. | #1063 |
+| E4 | `bzz::decode` aliases `bzz_decode`. | Remove. | #1063 |
 | E5 | Encoders reachable twice: `djvu_rs::{jb2_encode, iw44_encode}` and `djvu_rs::{jb2, iw44}::encode`. | Keep one path. | |
 | E6 | Nine multi-page encode functions named by suffix, none taking the per-codec options. | One `#[non_exhaustive]` multi-page builder; hide the nine. | |
 | E7 | Two resolver APIs on `DjVuDocument` (string-keyed `parse_with_resolver*` and typed `parse_with_component_resolver`, which ignores limits). | Keep the typed one, add its `_and_options` form. | |
 | E8 | `fgbz_encode::decode_fgbz` is a decoder in an encoder module. | `pub(crate)`. | |
 | E9 | `text_encode` is the only parse/encode pair split across modules. | Move into `text`. | |
-| E10 | `validate::*` re-exports `resource_limits` (third path). | Remove the re-export. | |
+| E10 | `validate::*` re-exports `resource_limits` (third path). | Remove the re-export. | #1063 |
 | E11 | `semantic_diff::PLANES: [&str; 6]`, `PlaneDiff::plane: &str`, `planes: Option<&[String]>`. | `#[non_exhaustive] enum Plane` and an options struct. | |
 | E12 | `LazyDocument` has three constructors; `load_document_async_streaming` does not stream. | One constructor; rename. | |
 
@@ -90,7 +90,7 @@ should land. *Status* is filled in as pull requests merge.
 | F1 | `annotation::{Annotation, MapArea}`, `text::Paragraph`, `ocr_tesseract::TesseractBackend` (public `String` field, constructor `with_tessdata`), `djvu_jb2::encode::AlignedRefine`, `djvu_iff::{Form, IffChunk}`. | `#[non_exhaustive]` + `with_*` methods. | |
 | F2 | `semantic_diff::PlaneStatus`, `ComponentKind` are listed as closed but are not (`ComponentKind` has no shared-annotation kind). | `#[non_exhaustive]`; update the closed list in §1. | #1044 |
 | F3 | `Copy` on growing options: `ParseOptions`, `CacheBudgetOptions`, `Iw44EncodeOptions`, `Jb2EncodeOptions`, `IngestPolicy`. | Drop `Copy`. | |
-| F4 | `Iw44EncodeOptions::chroma_half` is a documented no-op; `ValidateOptions::strict` is a no-op. | Remove. | |
+| F4 | `Iw44EncodeOptions::chroma_half` is a documented no-op; `ValidateOptions::strict` is a no-op. | Remove. | #1063 |
 | F5 | `Iw44Image::{width, height}` are writable public fields that `to_rgb` relies on. | Private + accessors. | #1049 |
 | F6 | `PageMut::{set_annotations, remove_text_layer, remove_annotations}` return `()`, the other setters `Result`. | Return `Result`. | |
 | F7 | `OptimizationRequest::max_ssim_loss: f32`, reported values `f64`. | `f64`. | |

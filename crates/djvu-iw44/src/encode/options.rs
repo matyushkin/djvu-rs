@@ -32,12 +32,6 @@ pub struct Iw44EncodeOptions {
     pub total_slices: u8,
     /// Chroma delay — Y slices before Cb/Cr encoding begins (default 0).
     pub chroma_delay: u8,
-    /// Legacy no-op retained for source compatibility.
-    ///
-    /// IW44 v1.2 colour streams always use full-resolution chroma planes;
-    /// half-resolution output is not interoperable with DjVuLibre and is no
-    /// longer emitted, regardless of this value.
-    pub chroma_half: bool,
     /// Encode-stopping criterion. Default: [`Iw44Target::Slices`] (encode all
     /// `total_slices`, byte-identical to pre-target versions).
     pub target: Iw44Target,
@@ -85,14 +79,6 @@ impl Default for Iw44EncodeOptions {
             // is coded; this trims ~10–18 % off colour BG44 with no perceptible
             // chroma loss, and aligns our stream with the standard c44 convention.
             chroma_delay: 10,
-            // DjVuLibre interop: our `chroma_half` encodes Cb/Cr at half *spatial*
-            // resolution (a smaller plane), but DjVuLibre's IWPixmap decoder always
-            // builds full-resolution chroma maps and reads full-resolution chroma
-            // slices — so a half-resolution stream leaves it short of bits ("Unexpected
-            // End Of File"), making our colour DjVu unreadable in ddjvu/DjVuLibre.
-            // Default to full-resolution chroma for interoperability. (Round-trips
-            // through our own decoder either way.)
-            chroma_half: false,
             target: Iw44Target::Slices,
         }
     }

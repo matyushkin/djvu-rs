@@ -5,8 +5,8 @@
 //! `ddjvu`'s. Neither checks whether a file **we encode** is decodable by
 //! DjVuLibre at all. That is exactly the gate the normative IW44 masked-wavelet
 //! work needs — "a decoder that never sees the mask must still reconstruct a valid
-//! stream" — and it is a real hazard: our `chroma_half` mode, for one, produces a
-//! stream `ddjvu` rejects with *Unexpected End Of File*.
+//! stream" — and it is a real hazard: an earlier half-resolution chroma mode of ours
+//! produced a stream `ddjvu` rejects with *Unexpected End Of File*.
 //!
 //! For each source page this harness:
 //!   1. renders it to a source pixmap (our decoder),

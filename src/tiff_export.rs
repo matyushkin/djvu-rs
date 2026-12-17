@@ -123,12 +123,13 @@ impl std::error::Error for TiffEncodeError {
 
 /// An I/O failure inside the encoder is a sink write error
 /// ([`TiffError::Io`]); any other failure is [`TiffError::Encode`].
-impl From<tiff::TiffError> for TiffError {
-    fn from(e: tiff::TiffError) -> Self {
-        match e {
-            tiff::TiffError::IoError(io) => TiffError::Io(io),
-            other => TiffError::Encode(TiffEncodeError::encoder(other)),
-        }
+///
+/// A private function, not a `From` impl: an impl would name the `tiff`
+/// crate in the public API.
+fn from_encoder(e: tiff::TiffError) -> TiffError {
+    match e {
+        tiff::TiffError::IoError(io) => TiffError::Io(io),
+        other => TiffError::Encode(TiffEncodeError::encoder(other)),
     }
 }
 
@@ -365,7 +366,11 @@ impl<W: Write + Seek> Encoder<W> {
                 TiffMode::Color => Compression::Uncompressed,
                 TiffMode::Bilevel => Compression::Deflate(DeflateLevel::default()),
             };
-            *self = Encoder::Open(TiffEncoder::new(writer)?.with_compression(compression));
+            *self = Encoder::Open(
+                TiffEncoder::new(writer)
+                    .map_err(from_encoder)?
+                    .with_compression(compression),
+            );
         }
         match self {
             Encoder::Open(encoder) => Ok(encoder),
@@ -491,14 +496,18 @@ fn write_page_image<W: Write + Seek>(
 ) -> Result<(), TiffError> {
     match &img.data {
         PageImageData::Rgb(rgb) => {
-            let mut image = encoder.new_image::<colortype::RGB8>(img.w, img.h)?;
+            let mut image = encoder
+                .new_image::<colortype::RGB8>(img.w, img.h)
+                .map_err(from_encoder)?;
             image.resolution(ResolutionUnit::Inch, Rational { n: img.dpi, d: 1 });
-            image.write_data(rgb)?;
+            image.write_data(rgb).map_err(from_encoder)?;
         }
         PageImageData::GrayDeflate(gray) => {
-            let mut image = encoder.new_image::<colortype::Gray8>(img.w, img.h)?;
+            let mut image = encoder
+                .new_image::<colortype::Gray8>(img.w, img.h)
+                .map_err(from_encoder)?;
             image.resolution(ResolutionUnit::Inch, Rational { n: img.dpi, d: 1 });
-            image.write_data(gray)?;
+            image.write_data(gray).map_err(from_encoder)?;
         }
     }
     Ok(())
@@ -541,7 +550,9 @@ fn write_color_page_streaming<W: Write + Seek>(
     h: u32,
     dpi: u32,
 ) -> Result<(), TiffError> {
-    let mut img = encoder.new_image::<colortype::RGB8>(w, h)?;
+    let mut img = encoder
+        .new_image::<colortype::RGB8>(w, h)
+        .map_err(from_encoder)?;
     img.resolution(ResolutionUnit::Inch, Rational { n: dpi, d: 1 });
 
     let mut next_strip_samples = img.next_strip_sample_count() as usize;
@@ -579,7 +590,7 @@ fn write_color_page_streaming<W: Write + Seek>(
         })?;
 
     if let Some(e) = encode_error {
-        return Err(e.into());
+        return Err(from_encoder(e));
     }
     if !strip.is_empty() || img.next_strip_sample_count() != 0 {
         return Err(TiffError::Encode(TiffEncodeError::msg(
@@ -587,7 +598,7 @@ fn write_color_page_streaming<W: Write + Seek>(
         )));
     }
 
-    img.finish()?;
+    img.finish().map_err(from_encoder)?;
     Ok(())
 }
 
@@ -603,9 +614,11 @@ fn write_color_page_pixmap<W: Write + Seek>(
     let pixmap = djvu_render::render_pixmap(page, opts)?;
     let rgb = pixmap.to_rgb();
 
-    let mut img = encoder.new_image::<colortype::RGB8>(w, h)?;
+    let mut img = encoder
+        .new_image::<colortype::RGB8>(w, h)
+        .map_err(from_encoder)?;
     img.resolution(ResolutionUnit::Inch, Rational { n: dpi, d: 1 });
-    img.write_data(&rgb)?;
+    img.write_data(&rgb).map_err(from_encoder)?;
     Ok(())
 }
 
@@ -624,9 +637,11 @@ fn write_bilevel_page<W: std::io::Write + std::io::Seek>(
     // so Deflate shrinks the Gray8 strip by ~20–50× — far past the 8× of a true
     // 1-bit packing, which the `tiff` crate's high-level encoder cannot emit (no
     // 1-bit ColorType). Deflate (tag 8) is universally readable.
-    let mut img = encoder.new_image::<colortype::Gray8>(w, h)?;
+    let mut img = encoder
+        .new_image::<colortype::Gray8>(w, h)
+        .map_err(from_encoder)?;
     img.resolution(ResolutionUnit::Inch, Rational { n: dpi, d: 1 });
-    img.write_data(&gray)?;
+    img.write_data(&gray).map_err(from_encoder)?;
     Ok(())
 }
 
@@ -1549,27 +1564,27 @@ mod tests {
         assert_eq!(opts.dpi, 0);
     }
 
-    /// `From<tiff::TiffError> for TiffError`: an encoder I/O failure is a sink
+    /// `from_encoder`: an encoder I/O failure is a sink
     /// error and keeps the original `io::Error`.
     #[test]
     fn from_tiff_io_error_is_io() {
         let io_err = std::io::Error::other("test tiff failure");
         let tiff_err: tiff::TiffError = io_err.into();
-        let djvu_tiff_err: TiffError = tiff_err.into();
+        let djvu_tiff_err = from_encoder(tiff_err);
         assert!(
             matches!(&djvu_tiff_err, TiffError::Io(e) if e.to_string() == "test tiff failure"),
             "{djvu_tiff_err:?}"
         );
     }
 
-    /// `From<tiff::TiffError> for TiffError`: any other encoder failure is
+    /// `from_encoder`: any other encoder failure is
     /// `Encode`, with the encoder's error as its source.
     #[test]
     fn from_tiff_encoder_error_is_encode_with_source() {
         use std::error::Error as _;
         let tiff_err = tiff::TiffError::LimitsExceeded;
         let expected = tiff_err.to_string();
-        let djvu_tiff_err: TiffError = tiff_err.into();
+        let djvu_tiff_err = from_encoder(tiff_err);
         let s = djvu_tiff_err.to_string();
         assert!(
             s.contains("TIFF encoding error") && s.contains(&expected),

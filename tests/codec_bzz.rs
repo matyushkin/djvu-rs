@@ -26,18 +26,6 @@ fn bzz_decode_navm_chunk_roundtrip() {
     assert!(!decoded.is_empty(), "decompressed NAVM must be non-empty");
 }
 
-/// The `decode` alias must produce identical output to `bzz_decode`.
-#[test]
-fn bzz_decode_alias_matches() {
-    let data = std::fs::read("tests/fixtures/navm_fgbz.djvu").unwrap();
-    let form = parse_form(&data).unwrap();
-    let navm = form.chunks.iter().find(|c| &c.id == b"NAVM").unwrap();
-
-    let a = bzz::bzz_decode(navm.data).unwrap();
-    let b = bzz::decode(navm.data).unwrap();
-    assert_eq!(a, b);
-}
-
 /// Decompressing an ANTz chunk from a document with annotations must succeed.
 #[test]
 fn bzz_decode_antz_chunk() {

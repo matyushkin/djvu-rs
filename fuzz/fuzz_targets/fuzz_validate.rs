@@ -12,7 +12,6 @@ fuzz_target!(|data: &[u8]| {
     let deep = djvu_rs::validate::validate(
         data,
         &djvu_rs::validate::ValidateOptions::default()
-            .with_strict(true)
             .with_decode_pages(true)
             .with_limits(None),
     );
@@ -25,10 +24,9 @@ fuzz_target!(|data: &[u8]| {
     let limited = djvu_rs::validate::validate(
         data,
         &djvu_rs::validate::ValidateOptions::default()
-            .with_strict(true)
             .with_decode_pages(true)
             .with_limits(Some(
-                djvu_rs::validate::ResourceLimits::default()
+                djvu_rs::ResourceLimits::default()
                     .with_max_file_bytes(Some(0))
                     .with_max_pages(Some(0))
                     .with_max_components(Some(0))

@@ -118,10 +118,7 @@ pub struct ValidationSummary {
     pub recovery: usize,
 }
 
-pub use crate::resource_limits::{
-    DEFAULT_MAX_RENDER_PIXELS, ParseOptions, ResourceLimitAxis, ResourceLimitExceeded,
-    ResourceLimits,
-};
+use crate::resource_limits::{ResourceLimitAxis, ResourceLimitExceeded, ResourceLimits};
 
 /// Cheap, pre-decode resource estimates derived from container headers only.
 ///
@@ -187,11 +184,6 @@ impl ValidationReport {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ValidateOptions {
-    /// Retained for callers and consumed by the CLI exit policy.
-    ///
-    /// The library always records warnings as warnings; `djvu validate
-    /// --strict` decides whether they make the process fail.
-    pub strict: bool,
     /// Decode page codec streams without rendering or RGB conversion.
     ///
     /// The default `false` checks only cheap IW44 headers and BZZ streams.
@@ -206,13 +198,6 @@ pub struct ValidateOptions {
 }
 
 impl ValidateOptions {
-    /// Sets [`strict`](Self::strict).
-    #[must_use]
-    pub fn with_strict(mut self, strict: bool) -> Self {
-        self.strict = strict;
-        self
-    }
-
     /// Sets [`decode_pages`](Self::decode_pages).
     #[must_use]
     pub fn with_decode_pages(mut self, decode_pages: bool) -> Self {
@@ -1344,6 +1329,7 @@ fn find_chunk_header(data: &[u8], id: [u8; 4]) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::iff::{Chunk, EmitPart};
+    use crate::resource_limits::DEFAULT_MAX_RENDER_PIXELS;
 
     fn fixture(name: &str) -> Vec<u8> {
         std::fs::read(format!("tests/fixtures/{name}")).expect("fixture exists")
@@ -1509,7 +1495,6 @@ mod tests {
         let full = validate(
             &corrupt,
             &ValidateOptions {
-                strict: false,
                 decode_pages: true,
                 limits: None,
             },
@@ -1704,7 +1689,6 @@ mod tests {
         let report = validate(
             &corrupt,
             &ValidateOptions {
-                strict: false,
                 decode_pages: true,
                 limits: Some(ResourceLimits {
                     max_page_pixels: Some(1),

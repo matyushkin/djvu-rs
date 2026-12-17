@@ -14,17 +14,19 @@ fn rgb_to_ycbcr_matches_djvulibre_pigeon_transform() {
     assert_eq!(rgb_to_ycbcr(12, 34, 56), (-99, 15, -11));
 }
 
-/// The default must encode full-resolution chroma. Our `chroma_half` stores
-/// Cb/Cr at half *spatial* resolution, which DjVuLibre's IWPixmap decoder (it
-/// builds full-resolution chroma maps) reads as too few bits → "Unexpected End
-/// Of File". Defaulting to half-chroma made our colour DjVu unreadable in
-/// ddjvu/DjVuLibre, so the interop default is full chroma. Locks that decision.
+/// The default must encode full-resolution chroma. DjVuLibre's IWPixmap
+/// decoder builds full-resolution chroma maps, so half-resolution chroma made
+/// our colour DjVu unreadable in ddjvu/DjVuLibre ("Unexpected End Of File").
+/// Locks that decision: the header's `delay_byte` bit 7 advertises full chroma
+/// and the stream round-trips through our decoder.
 #[test]
 fn default_chroma_is_full_resolution_for_interop() {
-    assert!(
-        !Iw44EncodeOptions::default().chroma_half,
-        "default must be full-resolution chroma for DjVuLibre interop"
-    );
+    let src = make_pixmap(32, 32, |x, y| ((x * 8) as u8, (y * 8) as u8, 128));
+    let chunks = encode_iw44_color(&src, &Iw44EncodeOptions::default());
+    assert!(!chunks.is_empty());
+    assert_eq!(chunks[0][8] & 0x80, 0x80, "delay_byte bit 7 must be set");
+    let decoded = decode_color(&chunks);
+    assert_eq!((decoded.width, decoded.height), (32, 32));
 }
 
 /// The IW44 primary-chunk major-version byte must satisfy DjVuLibre's
@@ -440,23 +442,6 @@ fn gray_low_error_many_slices() {
     }
     let avg = total as f64 / (64.0 * 64.0);
     assert!(avg < 30.0, "avg gray abs error = {avg:.2} (expected < 30)");
-}
-
-// The legacy chroma_half option must still emit a full-resolution,
-// interoperable stream and round-trip through the decoder.
-#[test]
-fn encode_color_legacy_chroma_half_stays_full_resolution() {
-    let src = make_pixmap(32, 32, |x, y| ((x * 8) as u8, (y * 8) as u8, 128));
-    let opts = Iw44EncodeOptions {
-        chroma_half: true,
-        ..Default::default()
-    };
-    let chunks = encode_iw44_color(&src, &opts);
-    assert!(!chunks.is_empty());
-    // delay_byte bit 7 must still advertise full-resolution chroma.
-    assert_eq!(chunks[0][8] & 0x80, 0x80, "delay_byte bit 7 must be set");
-    let decoded = decode_color(&chunks);
-    assert_eq!((decoded.width, decoded.height), (32, 32));
 }
 
 // ---- Iw44Target::Bpp tests ------------------------------------------------

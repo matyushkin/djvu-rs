@@ -4,7 +4,7 @@
 //! re-exports it as `djvu_rs::bzz::*`. (The module was called `bzz_new`
 //! before 0.23; 1.0 removed that alias.)
 
-pub use djvu_bzz::{bzz_decode, decode};
+pub use djvu_bzz::bzz_decode;
 
 #[cfg(feature = "parallel")]
 pub use djvu_bzz::bzz_decode_parallel;
