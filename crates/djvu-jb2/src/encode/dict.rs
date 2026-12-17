@@ -20,6 +20,8 @@ use super::*;
 ///   a future phase.
 /// - Components > 16 MP are encoded as-is; the decoder will reject them via
 ///   `MAX_SYMBOL_PIXELS`. For scanned text pages this is not a practical issue.
+/// - A width or height above 262 142 pixels is clamped in the stream, so it
+///   decodes to a smaller page. See [`encode_jb2`].
 pub fn encode_jb2_dict(bitmap: &Bitmap) -> Vec<u8> {
     encode_jb2_dict_with_shared(bitmap, &[])
 }
@@ -39,6 +41,8 @@ pub fn encode_jb2_dict(bitmap: &Bitmap) -> Vec<u8> {
 ///
 /// Round-trip: pass the resulting Sjbz bytes plus
 /// `decode_dict(djbz_bytes, None)` to [`crate::decode`].
+///
+/// The page-size limit of [`encode_jb2`] applies.
 pub fn encode_jb2_dict_with_shared(bitmap: &Bitmap, shared_symbols: &[Bitmap]) -> Vec<u8> {
     encode_jb2_dict_with_options(bitmap, shared_symbols, &Jb2EncodeOptions::default())
 }
@@ -54,6 +58,8 @@ pub fn encode_jb2_dict_with_shared(bitmap: &Bitmap, shared_symbols: &[Bitmap]) -
 /// is bounded by the threshold (Hamming as a fraction of pixel count).
 /// Lossless output (default) round-trips byte-for-byte through
 /// [`crate::decode`].
+///
+/// The page-size limit of [`encode_jb2`] applies.
 pub fn encode_jb2_dict_with_options(
     bitmap: &Bitmap,
     shared_symbols: &[Bitmap],
@@ -75,6 +81,8 @@ pub fn encode_jb2_dict_with_options(
 /// limits always gets [`encode_jb2`], so the output decodes wherever the
 /// direct encoder's does. The check is conservative: it counts every
 /// component as decoded.
+///
+/// The page-size limit of [`encode_jb2`] applies.
 pub fn encode_jb2_lossless(bitmap: &Bitmap) -> Vec<u8> {
     encode_jb2_lossless_with_shared(bitmap, &[])
 }
@@ -86,6 +94,8 @@ pub fn encode_jb2_lossless(bitmap: &Bitmap) -> Vec<u8> {
 /// When direct coding wins, or the page exceeds the decoder's limits, the
 /// stream does not reference the shared dictionary; it still decodes with or
 /// without it.
+///
+/// The page-size limit of [`encode_jb2`] applies.
 pub fn encode_jb2_lossless_with_shared(bitmap: &Bitmap, shared_symbols: &[Bitmap]) -> Vec<u8> {
     let w = bitmap.width as i32;
     let h = bitmap.height as i32;

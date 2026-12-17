@@ -52,7 +52,7 @@ should land. *Status* is filled in as pull requests merge.
 | C1 | `zip` 9: `cbz::write_pages*` take `&mut ZipWriter`; `CbzError::Zip`, `EpubError::Zip` and their `From<ZipError>`. | `pub(crate)` the writers, add `djvu_to_cbz_writer_with_observer`; opaque error or `Io`. | #1047 |
 | C2 | `tiff` 0.11: `impl From<tiff::TiffError> for TiffError`. | Remove; convert in a private helper. | #1063 |
 | C3 | `image` 0.25: `image_compat` implements `image::ImageDecoder`. | Version the feature (`image-0_25`) or make it experimental; write the third-party rule into §1. **Decided:** the feature is `image-0_25`. | #1060 |
-| C4 | Encoders that cannot fail: `encode_iw44_*`, `encode_jb2*`, `encode_djvm_bundle_jb2*` (`expect`), `smmr::encode_smmr`, `text_encode::encode_text_layer` truncate sizes with `as`. | Return `Result`, or make them `pub(crate)` behind a checked wrapper. | |
+| C4 | Encoders that cannot fail: `encode_iw44_*`, `encode_jb2*`, `encode_djvm_bundle_jb2*` (`expect`), `smmr::encode_smmr`, `text_encode::encode_text_layer` truncate sizes with `as`. | Return `Result`, or make them `pub(crate)` behind a checked wrapper. | **Accepted as is.** The encoders are called in many places, and checked `try_*` forms can be added in 1.x without a break. Each function now documents its panic (`encode_djvm_bundle_jb2*`) and its size limits. #1069 |
 
 ## D. Internals to hide
 
@@ -61,7 +61,7 @@ should land. *Status* is filled in as pull requests merge.
 | D1 | `djvu_zp::ZpDecoder` public registers; `djvu_zp::tables`; `ZpEncoder::{encode_bit_inline, encode_run, bytes_written}`. | Private fields + `#[doc(hidden)]` state save/restore for jb2/iw44 loops; hide the rest. | #1048 |
 | D2 | `DjVuPage::{find_chunk, find_chunks}` (hidden deprecated aliases), `decoded_bg44/_partial/_mask/_fg44`, `extract_mask_indexed`; `djvu_jb2::decode_indexed`. | `pub(crate)` / `#[doc(hidden)]`. | **Done in part.** `DjVuPage::extract_mask_indexed` and `djvu_jb2::decode_indexed` are `#[doc(hidden)] pub`: the root crate calls `decode_indexed` across the crate boundary, and the example `ocr_word_dup_probe` needs the blit map, which no public call gives. **Accepted as is:** `decoded_bg44`, `decoded_bg44_partial`, `decoded_mask` and `decoded_fg44` stay public (`docs/migration.md` documents them, `tests/render_cache_budget.rs` covers them). `find_chunk` and `find_chunks` are already `#[doc(hidden)]`. #1062 |
 | D3 | `validate::{check_document_limits, validate_planned_output}`, `text::MAX_ZONE_DEPTH`, `optimizer::{ProgressHook, CancelHook}`. | `pub(crate)`. | **Done in part.** `optimizer::ProgressHook`, `optimizer::CancelHook` and `validate::check_document_limits` are `pub(crate)`. **Accepted as is:** `validate::validate_planned_output` stays public (the fuzz target `fuzz_validate` calls it). `text::MAX_ZONE_DEPTH` stays public (`SECURITY.md` and `docs/api-compatibility.md` name it as the limit). #1062 |
-| D4 | `djvu_mut::DjVuDocumentMut::{replace_leaf, remove_leaf, chunk_at_path, root_child_count}`; `IndirectRewritePlan`, `RewriteItem`, `from_indirect_resolved`. | Behind `experimental`. | |
+| D4 | `djvu_mut::DjVuDocumentMut::{replace_leaf, remove_leaf, chunk_at_path, root_child_count}`; `IndirectRewritePlan`, `RewriteItem`, `from_indirect_resolved`. | Behind `experimental`. | **Accepted as is.** Editing multi-file (indirect) documents is a promised feature: the README and `docs/indirect-djvm-mutation.md` describe it, and hiding it would remove it. #1069 |
 | D5 | Codec plumbing: `djvu_iff::{emit, emitted_size, framed_size, partial_emit*, EmitPart}`; `djvu_jb2::encode::{encode_jb2_dict_with_blits*, encode_jb2_dict_with_symbols*, symbol_boxes_in_emission_order, SymbolBox, EncodedBlit}`. | `#[doc(hidden)]` (A6). | **Done.** The listed `djvu_iff` and `djvu_jb2::encode` items are `#[doc(hidden)]`. `djvu_iff::emit` stays public and visible: it mirrors `parse`. #1062 |
 | D6 | Research and diagnostics: `analyze_jb2_cc_stats`/`CcStats`, `cluster_shared_symbols_tunable` (dead parameter), `quality` (panics on a size mismatch), `thumbnail`, `render_pages_parallel`, `ProgressiveDecoder`, cache tuning (`downgrade_*`, `enforce_cache_budget_with`, `CacheBudgetOptions`). | Behind `experimental` or `pub(crate)`. | **Done in part.** `cluster_shared_symbols_tunable`, `analyze_jb2_cc_stats`, `CcStats`, `DjVuPage::downgrade_render_cache`, `DjVuDocument::downgrade_render_caches`, `DjVuDocument::enforce_cache_budget_with` and `CacheBudgetOptions` are `#[doc(hidden)]`, outside the freeze. `docs/api-compatibility.md` is updated. **Accepted as is:** `quality` (stable report module, its panic is documented), `thumbnail` (named in the stable encoder list), `render_pages_parallel` (the CLI uses it and the README documents it) and `ProgressiveDecoder` (documented). #1062 |
 | D7 | `png_io`: CLI-shaped, `Box<dyn Error>` without `Send + Sync`, CLI flags in messages; `ingest` pixel helpers. | Behind `cli` or `#[doc(hidden)]`; `pub(crate)` the helpers. | **Done in part.** `AlphaCompositing::apply`, `IngestPolicy::downsample_u16_be` and `IngestPolicy::downsample_u16` are `pub(crate)` (#1062). Every `png_io` function and `LazyTiffPages` return `Box<dyn Error + Send + Sync>`, and two messages no longer name a CLI flag (#1065). **Accepted as is:** the module `png_io` stays public and visible. |
@@ -70,18 +70,18 @@ should land. *Status* is filled in as pull requests merge.
 
 | # | Finding | Change | Status |
 |---|---------|--------|--------|
-| E1 | `djvu_tile::TileRect` = `RenderRect` since 1.0; `TileCancelToken` = `CancelToken`. | Type alias or remove; fix the docs. | |
-| E2 | `render_tile`, `render_tile_cached`, `render_tile_with`, `TileRenderControls`, `prefetch_tiles[_cancellable]`, async tile/progressive functions take `RenderOptions` and repeat `RenderRequest`. | One request-based tile entry point (or experimental). | |
+| E1 | `djvu_tile::TileRect` is its own struct (a tile's rectangle in display space, after rotation), not `RenderRect`; `TileCancelToken` is already a type alias of `CancelToken`. | Type alias or remove; fix the docs. | **No change needed.** The first version of this finding was wrong: the two rectangles use different coordinate spaces, so they must stay distinct types, and the token is already an alias. #1069 |
+| E2 | `render_tile`, `render_tile_cached`, `render_tile_with`, `TileRenderControls`, `prefetch_tiles[_cancellable]`, async tile/progressive functions take `RenderOptions` and repeat `RenderRequest`. | One request-based tile entry point (or experimental). | **Accepted as is.** One request-based tile entry point can be added in 1.x without a break. #1069 |
 | E3 | `Page::render_with_limits` repeats `Page::render_request`. | Remove. | #1063 |
 | E4 | `bzz::decode` aliases `bzz_decode`. | Remove. | #1063 |
-| E5 | Encoders reachable twice: `djvu_rs::{jb2_encode, iw44_encode}` and `djvu_rs::{jb2, iw44}::encode`. | Keep one path. | |
-| E6 | Nine multi-page encode functions named by suffix, none taking the per-codec options. | One `#[non_exhaustive]` multi-page builder; hide the nine. | |
-| E7 | Two resolver APIs on `DjVuDocument` (string-keyed `parse_with_resolver*` and typed `parse_with_component_resolver`, which ignores limits). | Keep the typed one, add its `_and_options` form. | |
-| E8 | `fgbz_encode::decode_fgbz` is a decoder in an encoder module. | `pub(crate)`. | |
-| E9 | `text_encode` is the only parse/encode pair split across modules. | Move into `text`. | |
+| E5 | Encoders reachable twice: `djvu_rs::{jb2_encode, iw44_encode}` and `djvu_rs::{jb2, iw44}::encode`. | Keep one path. | **Accepted as is.** `djvu_rs::jb2` and `djvu_rs::iw44` are `pub use` of the whole codec crates, so their `encode` modules come with them. Removing `jb2_encode` and `iw44_encode` would break the historical root paths, and `jb2_encode` also holds the DJVM bundle helpers. #1069 |
+| E6 | Nine multi-page encode functions named by suffix, none taking the per-codec options. | One `#[non_exhaustive]` multi-page builder; hide the nine. | **Accepted as is.** A multi-page builder can be added in 1.x without a break; the nine functions stay. #1069 |
+| E7 | Two resolver APIs on `DjVuDocument` (string-keyed `parse_with_resolver*` and typed `parse_with_component_resolver`, which ignores limits). | Keep the typed one, add its `_and_options` form. | **Accepted as is.** An `_and_options` form of `parse_with_component_resolver` can be added in 1.x without a break. The function does ignore limits; its rustdoc now says so and names `parse_with_resolver_and_options`. #1069 |
+| E8 | `fgbz_encode::decode_fgbz` is a decoder in an encoder module. | `pub(crate)`. | **Done.** `decode_fgbz` is `pub(crate)` since #1023. |
+| E9 | `text_encode` is the only parse/encode pair split across modules. | Move into `text`. | **No change.** The finding was wrong: `bzz`/`bzz_encode`, `fgbz`/`fgbz_encode`, `jb2`/`jb2_encode` and `iw44`/`iw44_encode` are split the same way, and so is the NAVM encoder (`navm_encode`) from its decoder. `text_encode` follows the crate's pattern. #1069 |
 | E10 | `validate::*` re-exports `resource_limits` (third path). | Remove the re-export. | #1063 |
 | E11 | `semantic_diff::PLANES: [&str; 6]`, `PlaneDiff::plane: &str`, `planes: Option<&[String]>`. | `#[non_exhaustive] enum Plane` and an options struct. | #1066 |
-| E12 | `LazyDocument` has three constructors; `load_document_async_streaming` does not stream. | One constructor; rename. | |
+| E12 | `LazyDocument` has three constructors; `load_document_async_streaming` does not stream. | One constructor; rename. | **Accepted as is.** The extra constructors can be deprecated in 1.x. The rustdoc of `load_document_async_streaming` now says that it does not stream page by page: it reads the whole document before it parses. #1069 |
 
 ## F. Types that will need to grow
 
@@ -92,9 +92,9 @@ should land. *Status* is filled in as pull requests merge.
 | F3 | `Copy` on growing options: `ParseOptions`, `CacheBudgetOptions`, `Iw44EncodeOptions`, `Jb2EncodeOptions`, `IngestPolicy`. | Drop `Copy`. | #1064; `ValidateOptions` too (same pattern). |
 | F4 | `Iw44EncodeOptions::chroma_half` is a documented no-op; `ValidateOptions::strict` is a no-op. | Remove. | #1063 |
 | F5 | `Iw44Image::{width, height}` are writable public fields that `to_rgb` relies on. | Private + accessors. | #1049 |
-| F6 | `PageMut::{set_annotations, remove_text_layer, remove_annotations}` return `()`, the other setters `Result`. | Return `Result`. | |
+| F6 | `PageMut::{set_annotations, remove_text_layer, remove_annotations}` return `()`, the other setters `Result`. | Return `Result`. | **Accepted as is.** The three methods cannot fail (they only replace or remove chunks in memory), so a `Result` would add only noise. #1069 |
 | F7 | `OptimizationRequest::max_ssim_loss: f32`, reported values `f64`. | `f64`. | #1064 |
-| F8 | `PageInfo` drops the INFO version. | Add `version` now or never. | |
+| F8 | `PageInfo` drops the INFO version. | Add `version` now or never. | **Accepted as is.** `PageInfo` is not `#[non_exhaustive]`, so a field could not be added later without a break. The INFO version can be exposed later by a `DjVuPage` method without a break. #1069 |
 
 ## G. Decisions for the maintainer
 
@@ -104,11 +104,11 @@ should land. *Status* is filled in as pull requests merge.
 | G2 | PDF entry points are named unlike EPUB/CBZ/TIFF (`djvu_to_pdf_to_writer`, no-options base function). | **Decided:** rename to `djvu_to_pdf(doc, &opts)`, `djvu_to_pdf_writer[_with_observer]`, `djvu_to_pdf_async_writer`. **Done.** |
 | G3 | DPI options differ across writers (`output_dpi`, `dpi`, TIFF `scale: f32`; `adaptive_raster` vs `adaptive`). | **Decided:** one name and one unit in all four writers. **Done:** `dpi: u32` in every writer; `0` is the file's resolution; no writer upscales; `adaptive_raster` in `EpubOptions`. |
 | G4 | `pub trait OcrBackend` has no `Send + Sync` supertraits; adding them later breaks implementors. | **Decided:** `OcrBackend: Send + Sync`. **Done** (#1064): the bound is on the trait and documented there. |
-| G5 | `AsyncComponentResolver::resolve` returns a future with no `Send` bound. | **Decided:** `+ Send`. |
+| G5 | `AsyncComponentResolver::resolve` returns a future with no `Send` bound. | **Decided:** `+ Send`. **Withdrawn:** a `Send` bound breaks the browser (`wasm32`) build, because the resolver there awaits a JavaScript promise, which is not `Send` (`JsComponentResolver` in `src/wasm.rs`). The trait stays without `Send`; its rustdoc and `docs/api-compatibility.md` §5 say what that means for a multi-threaded runtime. #1069 |
 | G6 | `annotation::Rect` (bottom-left origin) and `text::Rect` (top-left) share a name; coordinates are `u32`, DjVuLibre uses signed. | Rename `annotation::Rect`; `i32`. **Done** (#1068): `annotation::AreaRect`, with no alias for the old name. `x` and `y` of the rectangle, and every point of `Shape::Line` and `Shape::Poly`, are `i32`; `width` and `height` stay `u32`. The parser reads a negative coordinate (it was an error). The PDF and EPUB link writers add in `i64`. |
-| G7 | Annotation fields as strings (`Border::style`, `mode`), page annotations as a `(Annotation, Vec<MapArea>)` tuple. | Keep strings, document them as the contract; leave the tuple. |
-| G8 | `OptimizationPlan` and `OptimizationReport` have identical fields. | Merge. |
-| G9 | Legacy `Document`/`Page` next to `DjVuDocument`/`DjVuPage`. | Keep both: dependents use `Document::open`. Document `Document` as the facade. Fixing B1 is enough. |
+| G7 | Annotation fields as strings (`Border::style`, `mode`), page annotations as a `(Annotation, Vec<MapArea>)` tuple. | Keep strings, document them as the contract; leave the tuple. **Done by documentation:** `Annotation::mode` lists the words and says the string is the contract; `parse_annotations` and `DjVuPage::annotations` say what each half of the pair is. #1069 |
+| G8 | `OptimizationPlan` and `OptimizationReport` have identical fields. | Merge. **Accepted as is, no merge.** Both structs are `#[non_exhaustive]` and may diverge; merging gives nothing. #1069 |
+| G9 | Legacy `Document`/`Page` next to `DjVuDocument`/`DjVuPage`. | Keep both: dependents use `Document::open`. Document `Document` as the facade. Fixing B1 is enough. **Done by documentation:** the rustdoc of `Document` and `Page`, the library guide and `docs/api-compatibility.md` say that `Document` is the simple facade, `DjVuDocument` is the full interface, and both are stable in 1.x. #1069 |
 
 ## Accepted as they are
 

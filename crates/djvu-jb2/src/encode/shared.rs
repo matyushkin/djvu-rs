@@ -14,6 +14,9 @@ pub(super) const SHARED_DICT_PIXEL_BUDGET: usize = 4 * 1024 * 1024;
 ///
 /// The Djbz contains no positioning information — symbols are abstract
 /// glyph bitmaps, not blits. The page Sjbz alone places them.
+///
+/// A symbol width or height above 262 142 pixels is clamped in the stream
+/// (see [`encode_jb2`]).
 pub fn encode_jb2_djbz(symbols: &[Bitmap]) -> Vec<u8> {
     let mut zp = ZpEncoder::new();
     let mut record_type_ctx = NumContext::new();

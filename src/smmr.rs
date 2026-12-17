@@ -683,6 +683,13 @@ fn emit_black(bits: &mut Vec<bool>, mut run: usize) {
 /// would produce. This is sufficient for round-trip correctness and
 /// for the layered page encoder's mask alternative; size-tuned modes
 /// can be added incrementally without breaking the wire format.
+///
+/// # Size limit
+///
+/// The header stores the width and height as 16-bit values. A side above
+/// 65 535 pixels is truncated there (to its low 16 bits), so the stream
+/// decodes to a smaller bitmap. The function does not panic and does not
+/// report this.
 pub fn encode_smmr(bm: &Bitmap) -> Vec<u8> {
     let ncols = bm.width as usize;
     let nrows = bm.height as usize;

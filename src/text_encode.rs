@@ -19,6 +19,14 @@ const TEXT_VERSION: u8 = 1;
 ///
 /// Coordinates are converted from top-left origin (as stored in `TextZone`)
 /// back to DjVu bottom-left origin using `page_height`.
+///
+/// # Size limits
+///
+/// The text length is an unsigned 24-bit field. A zone's text length and child
+/// count are signed 24-bit fields, and each zone box value and offset is a
+/// 16-bit field. A text above 16 777 215 bytes (8 388 607 for one zone), or a
+/// box value outside -32 768..=32 767, is truncated. The function does not
+/// report this.
 pub fn encode_text_layer(layer: &TextLayer, page_height: u32) -> Vec<u8> {
     let text_bytes = layer.text.as_bytes();
     let text_len = text_bytes.len();
