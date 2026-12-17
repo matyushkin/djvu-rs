@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797473763699,
+  "lastUpdate": 1797476677295,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29080,6 +29080,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 43072000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "849fc3022123104f0d5442064ee0bc53a4aa8025",
+          "message": "feat(api)!: remove duplicate names and options that do nothing (#1063)\n\nRemove public names that only repeat another name, one trait impl that\nnames a third-party crate, and two options that have no effect. Each\nremoval would be a break after 1.0.0. A read-only audit found no outside\nuser for any of them.\n\n- C2: remove `impl From<tiff::TiffError> for TiffError`. The impl named\n  the `tiff` crate in the public API. A private function converts the\n  error now. `TiffEncodeError::source()` still returns the tiff error.\n- E3: remove `Page::render_with_limits`. It repeated\n  `Page::render_request`. `Page::render_with` keeps its behaviour.\n- E4: remove `bzz::decode` and `djvu_bzz::decode`. Use `bzz_decode`.\n- E10: `validate` no longer re-exports the `resource_limits` types. Use\n  `djvu_rs::resource_limits` or the crate root.\n- F4: remove `Iw44EncodeOptions::chroma_half` and\n  `ValidateOptions::{strict, with_strict}`. Neither had an effect. The\n  `djvu validate --strict` exit policy does not change. The decoder\n  method `Iw44Image::chroma_half` stays.\n\n`docs/migration.md` has a section for each removal.",
+          "timestamp": "2026-12-17T04:42:00+02:00",
+          "tree_id": "62ae2426382a9f1bc9d23a7ea8e8f9e7b0726524",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/849fc3022123104f0d5442064ee0bc53a4aa8025"
+        },
+        "date": 1797476675160,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 101000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 5336000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 35775000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 34227000,
             "range": "± 0",
             "unit": "ns/iter"
           }
