@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797481917792,
+  "lastUpdate": 1797504369518,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29224,6 +29224,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 45365000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cc6a82654713a30557da4d367ecf80e6843a6a30",
+          "message": "feat(api)!: name the planes of semantic_diff with an enum (#1066)\n\nsemantic_diff named the compared planes with strings. A typo in a plane\nname compiled and was ignored. After 1.0.0 the only fix would have been a\nsecond, parallel API.\n\nAdd `#[non_exhaustive] enum Plane` with `as_str`, `Display`, `FromStr` and\n`Plane::ALL`. `PlaneDiff::plane` is now a `Plane`. Add\n`SemanticDiffOptions` (built with `with_planes`) and make `semantic_diff`\ntake `&SemanticDiffOptions` in place of `Option<&[String]>`. Remove\n`semantic_diff::PLANES`; `Plane::ALL` replaces it.\n\nThe plane names, and so the `djvu diff` text and JSON output, are\nunchanged. `djvu diff --plane <unknown>` now fails with exit code 2 and\nlists the known names. It used to compare nothing and exit with 0.\n\nRow E11 of docs/api-review-1.0.md.",
+          "timestamp": "2026-12-17T12:23:50+02:00",
+          "tree_id": "7ed931460b24c5c134e54158e0036e5eb7e90b06",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/cc6a82654713a30557da4d367ecf80e6843a6a30"
+        },
+        "date": 1797504367628,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 109000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6310000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40326000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 38675000,
             "range": "± 0",
             "unit": "ns/iter"
           }
