@@ -26,6 +26,11 @@ when the engine supports it.
 npm install djvu-rs
 ```
 
+TypeScript: the type declarations use `Symbol.dispose`. If `tsc` reports
+`Property 'dispose' does not exist on type 'SymbolConstructor'`, add
+`"esnext.disposable"` to `lib` in your `tsconfig.json`, for example
+`"lib": ["es2022", "dom", "esnext.disposable"]`, or set `"skipLibCheck": true`.
+
 ## Ready-made viewer element
 
 `djvu-rs/viewer` registers a `<djvu-viewer>` custom element. It needs no
