@@ -95,7 +95,7 @@ jobs:
           persist-credentials: false
       - name: Install 32-bit toolchain support
         run: |
-          sudo apt-get update
+          scripts/ci_apt_update.sh
           sudo apt-get install -y gcc-multilib
       - name: Install Rust stable with i686 target
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-10-16

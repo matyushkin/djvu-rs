@@ -158,7 +158,11 @@ async function run(chromium, ranges) {
     // Wait until the first page has paint and a text layer, or an error shows.
     await page.waitForFunction(
       () => {
-        const root = document.getElementById("viewer").shadowRoot;
+        // The element gets its shadow root when the viewer module has
+        // loaded. Before that there is nothing to look at, and a predicate
+        // that throws would make waitForFunction fail at once.
+        const root = document.getElementById("viewer")?.shadowRoot;
+        if (!root) return false;
         return (
           window.events.some((e) => e.type === "documenterror") ||
           (root.querySelector('.page[data-page="1"] .text span') &&
