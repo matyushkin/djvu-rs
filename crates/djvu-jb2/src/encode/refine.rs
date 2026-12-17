@@ -488,8 +488,13 @@ pub struct CrossSizeRec6Probe {
 /// exactly as the refinement context sees it, with no resampling. The
 /// refinement bitmap reproduces the component exactly, so output is lossless.
 ///
-/// [`encode_jb2_lossless`] uses [`AlignedRefine::LOSSLESS`].
+/// [`encode_jb2_lossless`] uses [`AlignedRefine::LOSSLESS`], which is also the
+/// [`Default`].
+///
+/// The struct is `#[non_exhaustive]`: start from [`AlignedRefine::default`] and
+/// call the `with_*` methods, so a later release can add a knob.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct AlignedRefine {
     /// Maximum per-axis bounding-box difference (in pixels).
     pub max_dim_delta: u32,
@@ -509,4 +514,35 @@ impl AlignedRefine {
         max_hamming_fraction: 0.2,
         add_to_dict: true,
     };
+
+    /// Sets [`max_dim_delta`](Self::max_dim_delta).
+    #[must_use]
+    pub const fn with_max_dim_delta(mut self, max_dim_delta: u32) -> Self {
+        self.max_dim_delta = max_dim_delta;
+        self
+    }
+
+    /// Sets [`max_hamming_fraction`](Self::max_hamming_fraction).
+    #[must_use]
+    pub const fn with_max_hamming_fraction(mut self, max_hamming_fraction: f32) -> Self {
+        self.max_hamming_fraction = max_hamming_fraction;
+        self
+    }
+
+    /// Sets [`add_to_dict`](Self::add_to_dict).
+    #[must_use]
+    pub const fn with_add_to_dict(mut self, add_to_dict: bool) -> Self {
+        self.add_to_dict = add_to_dict;
+        self
+    }
+}
+
+impl Default for AlignedRefine {
+    /// The settings of [`encode_jb2_lossless`]: [`AlignedRefine::LOSSLESS`].
+    /// They are the measured, shipped choice; there is no neutral "off"
+    /// value, because "no refinement" is `None` in
+    /// [`Jb2EncodeOptions::aligned_refine`].
+    fn default() -> Self {
+        Self::LOSSLESS
+    }
 }

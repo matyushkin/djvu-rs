@@ -7,7 +7,7 @@ pub(super) fn cmd_optimize(
     output: &Path,
     preset: OptimizePresetArg,
     target_size: Option<u64>,
-    max_ssim_loss: Option<f32>,
+    max_ssim_loss: Option<f64>,
     lossy_text: bool,
     dry_run: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {

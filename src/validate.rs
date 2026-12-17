@@ -181,7 +181,7 @@ impl ValidationReport {
 }
 
 /// Controls the cost of [`validate`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ValidateOptions {
     /// Decode page codec streams without rendering or RGB conversion.

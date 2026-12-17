@@ -216,37 +216,38 @@ fn annotations_roundtrip_soak() {
     use djvu_rs::annotation::{encode_annotations_bzz, parse_annotations};
     for seed in 0..300u64 {
         let mut rng = Lcg(seed.wrapping_mul(0xA0761D6478BD642F) | 1);
-        let ann = Annotation {
-            background: (rng.next(2) == 0).then(|| rand_color(&mut rng)),
-            zoom: (rng.next(2) == 0).then(|| 10 + rng.next(400)),
-            mode: (rng.next(2) == 0)
-                .then(|| ["color", "bw", "fore", "back"][rng.next(4) as usize].to_string()),
-            extra: Vec::new(),
-        };
+        let ann = Annotation::new()
+            .with_background((rng.next(2) == 0).then(|| rand_color(&mut rng)))
+            .with_zoom((rng.next(2) == 0).then(|| 10 + rng.next(400)))
+            .with_mode(
+                (rng.next(2) == 0)
+                    .then(|| ["color", "bw", "fore", "back"][rng.next(4) as usize].to_string()),
+            );
         let n_areas = rng.next(5);
         let areas: Vec<MapArea> = (0..n_areas)
-            .map(|_| MapArea {
+            .map(|_| {
                 // URLs/descriptions go through the s-expression string quoting —
                 // exercise quotes/backslashes/non-ASCII.
-                url: format!(
+                let url = format!(
                     "http://e.x/{}?q=\"{}\"",
                     rng.next(100),
                     rand_text(&mut rng, 4)
-                ),
-                description: {
-                    let dl = rng.next(20) as usize;
-                    rand_text(&mut rng, dl)
-                },
-                shape: rand_shape(&mut rng),
-                border: (rng.next(2) == 0).then(|| Border {
+                );
+                let dl = rng.next(20) as usize;
+                let description = rand_text(&mut rng, dl);
+                let shape = rand_shape(&mut rng);
+                let border = (rng.next(2) == 0).then(|| Border {
                     style: ["xor", "border #0000FF", "shadow_in 4"][rng.next(3) as usize]
                         .to_string(),
-                }),
-                highlight: (rng.next(2) == 0).then(|| Highlight {
+                });
+                let highlight = (rng.next(2) == 0).then(|| Highlight {
                     color: rand_color(&mut rng),
-                }),
-                target: None,
-                extra: Vec::new(),
+                });
+                MapArea::new(shape)
+                    .with_url(url)
+                    .with_description(description)
+                    .with_border(border)
+                    .with_highlight(highlight)
             })
             .collect();
 

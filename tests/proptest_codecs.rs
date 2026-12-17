@@ -277,14 +277,14 @@ fn arb_maparea() -> impl Strategy<Value = MapArea> {
         ),
     )
         .prop_map(
-            |(url, description, shape, border, highlight, target, extra)| MapArea {
-                url,
-                description,
-                shape,
-                border,
-                highlight,
-                target,
-                extra,
+            |(url, description, shape, border, highlight, target, extra)| {
+                MapArea::new(shape)
+                    .with_url(url)
+                    .with_description(description)
+                    .with_border(border)
+                    .with_highlight(highlight)
+                    .with_target(target)
+                    .with_extra(extra)
             },
         )
 }
@@ -309,11 +309,12 @@ fn arb_annotation() -> impl Strategy<Value = Annotation> {
             0..3,
         ),
     )
-        .prop_map(|(background, zoom, mode, extra)| Annotation {
-            background,
-            zoom,
-            mode,
-            extra,
+        .prop_map(|(background, zoom, mode, extra)| {
+            Annotation::new()
+                .with_background(background)
+                .with_zoom(zoom)
+                .with_mode(mode)
+                .with_extra(extra)
         })
 }
 

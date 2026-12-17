@@ -9,7 +9,7 @@ use super::*;
 /// Default (`downgrade_before_drop: false`) is byte-identical to
 /// [`DjVuDocument::enforce_cache_budget`]'s all-or-nothing eviction.
 #[cfg(feature = "std")]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 #[doc(hidden)]
 pub struct CacheBudgetOptions {

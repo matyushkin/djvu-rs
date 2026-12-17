@@ -567,7 +567,7 @@ fn reencodes(
         .collect()
 }
 
-fn assert_background_reencoded_within(input: &[u8], floor: f32) {
+fn assert_background_reencoded_within(input: &[u8], floor: f64) {
     let optimizer = Optimizer::new(OptimizationRequest::archival().with_max_ssim_loss(floor));
     let plan = optimizer.plan(input).unwrap();
     let selected = reencodes(
@@ -579,7 +579,7 @@ fn assert_background_reencoded_within(input: &[u8], floor: f32) {
     assert_eq!(component.chunk_id, *b"BG44");
     assert!(component.path.is_empty(), "a single page is the root");
     let quality = component.quality.expect("a re-encode is measured");
-    assert!(quality.ssim_loss <= f64::from(floor), "{quality:?}");
+    assert!(quality.ssim_loss <= floor, "{quality:?}");
     assert!(
         quality.slices.is_some_and(|slices| slices < 100),
         "fewer slices than the 100 the Photo profile wrote: {quality:?}"
@@ -604,7 +604,7 @@ fn assert_background_reencoded_within(input: &[u8], floor: f32) {
     assert_eq!((after.width, after.height), (before.width, before.height));
     let loss = 1.0 - djvu_rs::quality::ssim(&before, &after);
     assert!(
-        loss <= f64::from(floor) + 0.02,
+        loss <= floor + 0.02,
         "rendered SSIM loss {loss} exceeds the floor {floor}"
     );
 }
@@ -619,10 +619,49 @@ fn archival_reencodes_a_grey_background_within_the_floor() {
     assert_background_reencoded_within(&photo_page(false), 0.05);
 }
 
+/// The limit is an `f64`, the type of the reported loss, so a loss that equals
+/// the limit passes. An `f32` limit could not hold this value exactly.
+#[test]
+fn archival_floor_equal_to_the_measured_loss_keeps_the_reencode() {
+    let input = photo_page(true);
+    let first = Optimizer::new(OptimizationRequest::archival().with_max_ssim_loss(0.05))
+        .plan(&input)
+        .unwrap();
+    let chosen = reencodes(
+        &first.rewritten_components,
+        RewriteAction::ReencodeBackground,
+    );
+    assert_eq!(chosen.len(), 1, "one background rewrite, got {first:?}");
+    let loss = chosen[0]
+        .quality
+        .expect("a re-encode is measured")
+        .ssim_loss;
+    assert!(loss > 0.0 && loss <= 0.05, "{loss}");
+    assert_ne!(
+        f64::from(loss as f32),
+        loss,
+        "the test needs a loss that f32 cannot hold"
+    );
+
+    let second = Optimizer::new(OptimizationRequest::archival().with_max_ssim_loss(loss))
+        .plan(&input)
+        .unwrap();
+    let again = reencodes(
+        &second.rewritten_components,
+        RewriteAction::ReencodeBackground,
+    );
+    assert_eq!(
+        again.len(),
+        1,
+        "a loss equal to the limit passes: {second:?}"
+    );
+    assert_eq!(again[0].quality.map(|q| q.ssim_loss), Some(loss));
+}
+
 #[test]
 fn archival_with_a_tiny_floor_never_exceeds_it() {
     let input = photo_page(true);
-    let floor = 1e-6f32;
+    let floor = 1e-6f64;
     let optimizer = Optimizer::new(OptimizationRequest::archival().with_max_ssim_loss(floor));
     let result = optimizer.optimize(&input).unwrap();
     let selected = reencodes(
@@ -644,7 +683,7 @@ fn archival_with_a_tiny_floor_never_exceeds_it() {
     } else {
         for component in selected {
             let quality = component.quality.unwrap();
-            assert!(quality.ssim_loss <= f64::from(floor), "{quality:?}");
+            assert!(quality.ssim_loss <= floor, "{quality:?}");
             assert!(component.output_bytes < component.input_bytes);
         }
     }
@@ -694,7 +733,7 @@ fn lossless_preset_never_reencodes_even_with_a_floor() {
 #[test]
 fn lossy_text_is_opt_in_and_honours_the_floor() {
     let input = text_page();
-    let floor = 0.1f32;
+    let floor = 0.1f64;
     let strict = Optimizer::new(OptimizationRequest::archival().with_max_ssim_loss(floor));
     let plan = strict.plan(&input).unwrap();
     assert!(
@@ -721,7 +760,7 @@ fn lossy_text_is_opt_in_and_honours_the_floor() {
     for component in &selected {
         assert_eq!(component.chunk_id, *b"Sjbz");
         let quality = component.quality.unwrap();
-        assert!(quality.ssim_loss <= f64::from(floor), "{quality:?}");
+        assert!(quality.ssim_loss <= floor, "{quality:?}");
         assert_eq!(quality.slices, None);
         assert!(component.output_bytes < component.input_bytes);
     }
@@ -873,7 +912,7 @@ fn cli_archival_reencode_takes_a_floor_and_lossy_text() {
 /// under a target size.
 fn archival_plan(
     input: &[u8],
-    floor: f32,
+    floor: f64,
     target: Option<u64>,
 ) -> djvu_rs::optimizer::OptimizationPlan {
     let mut request = OptimizationRequest::archival().with_max_ssim_loss(floor);
@@ -898,7 +937,7 @@ fn background_quality(
 #[test]
 fn target_between_floor_output_and_input_is_met_with_the_least_loss() {
     let input = photo_page(true);
-    let floor = 0.05f32;
+    let floor = 0.05f64;
     let at_floor = archival_plan(&input, floor, None);
     assert!(at_floor.output_bytes < input.len());
     let target = (at_floor.output_bytes + input.len()) / 2;
@@ -919,7 +958,7 @@ fn target_between_floor_output_and_input_is_met_with_the_least_loss() {
         "{quality:?} vs {floor_quality:?}"
     );
     assert!(quality[0].slices > floor_quality[0].slices);
-    assert!(quality[0].ssim_loss <= f64::from(floor));
+    assert!(quality[0].ssim_loss <= floor);
     assert_eq!(plan.min_ssim, Some(quality[0].ssim));
     let component = &plan.rewritten_components[0];
     assert!(
@@ -948,7 +987,7 @@ fn target_between_floor_output_and_input_is_met_with_the_least_loss() {
 #[test]
 fn unreachable_target_keeps_the_floor_selection_and_says_so() {
     let input = photo_page(false);
-    let floor = 0.05f32;
+    let floor = 0.05f64;
     let at_floor = archival_plan(&input, floor, None);
     let target = at_floor.output_bytes as u64 - 1;
 
@@ -979,7 +1018,7 @@ fn unreachable_target_keeps_the_floor_selection_and_says_so() {
         "one target warning, not two: {:?}",
         plan.warnings
     );
-    // The floor is printed as given, not as an f32 widened to f64.
+    // The floor is printed as given.
     assert!(
         unreachable[0].contains("max_ssim_loss 0.05"),
         "{}",
@@ -1043,7 +1082,7 @@ fn target_at_or_above_the_input_needs_no_search() {
 fn target_search_spans_the_pages_of_a_bundle() {
     let pages = [photo_page(true), photo_page(false)];
     let input = djvu_rs::djvm::merge(&[pages[0].as_slice(), pages[1].as_slice()]).unwrap();
-    let floor = 0.05f32;
+    let floor = 0.05f64;
     let at_floor = archival_plan(&input, floor, None);
     let floor_quality = background_quality(&at_floor);
     assert_eq!(floor_quality.len(), 2, "{at_floor:?}");
@@ -1058,7 +1097,7 @@ fn target_search_spans_the_pages_of_a_bundle() {
     // at the floor, and at least one loses less.
     for (page, at_floor) in quality.iter().zip(&floor_quality) {
         assert!(page.ssim >= at_floor.ssim, "{page:?} vs {at_floor:?}");
-        assert!(page.ssim_loss <= f64::from(floor));
+        assert!(page.ssim_loss <= floor);
     }
     assert!(
         quality

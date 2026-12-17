@@ -91,3 +91,14 @@ fn lazy_indirect_document_inherits_resolver_thread_safety() {
     }
     lazy_is_send_sync::<fn(djvu_rs::ComponentId) -> std::future::Ready<Vec<u8>>>();
 }
+
+/// Every OCR backend is `Send + Sync` (the trait has the supertraits), so a
+/// `Box<dyn OcrBackend>` can cross threads.
+#[test]
+fn ocr_backend_trait_objects_are_send_sync() {
+    fn backend_is_send_sync<T: ?Sized + djvu_rs::ocr::OcrBackend>() {
+        fn needs_send_sync<U: ?Sized + Send + Sync>() {}
+        needs_send_sync::<T>();
+    }
+    backend_is_send_sync::<dyn djvu_rs::ocr::OcrBackend>();
+}

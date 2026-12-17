@@ -35,12 +35,10 @@ fn request() -> EditRequest {
         },
         EditOperation::SetPageAnnotations {
             page: 0,
-            annotation: Annotation {
-                background: Some(Color { r: 1, g: 2, b: 3 }),
-                zoom: Some(120),
-                mode: Some("color".into()),
-                extra: Vec::new(),
-            },
+            annotation: Annotation::new()
+                .with_background(Some(Color { r: 1, g: 2, b: 3 }))
+                .with_zoom(Some(120))
+                .with_mode(Some("color".into())),
             areas: Vec::new(),
         },
         EditOperation::SetPageMetadata {

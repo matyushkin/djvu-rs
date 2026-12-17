@@ -23,7 +23,7 @@ pub enum Iw44Target {
 
 #[cfg(feature = "std")]
 /// Options for IW44 encoding.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Iw44EncodeOptions {
     /// Number of slices per BG44 chunk (1..=99, default 10).

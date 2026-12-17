@@ -121,7 +121,7 @@ pub(super) fn cmd_encode(
         let quality = if matches!(quality, EncodeQualityArg::Auto) {
             let mut all_bilevel = true;
             for path in &entries {
-                let pm = djvu_rs::png_io::decode_image_to_pixmap_with_policy(path, policy)?;
+                let pm = djvu_rs::png_io::decode_image_to_pixmap_with_policy(path, policy.clone())?;
                 if djvu_rs::djvu_encode::classify_content(&pm)
                     != djvu_rs::djvu_encode::EncodeQuality::Lossless
                 {
@@ -146,7 +146,8 @@ pub(super) fn cmd_encode(
             }
             let mut masks = Vec::with_capacity(entries.len());
             for path in &entries {
-                let pixmap = djvu_rs::png_io::decode_image_to_pixmap_with_policy(path, policy)?;
+                let pixmap =
+                    djvu_rs::png_io::decode_image_to_pixmap_with_policy(path, policy.clone())?;
                 let seg = segment_page(&pixmap, &SegmentOptions::default());
                 masks.push(seg.mask);
             }
@@ -172,7 +173,7 @@ pub(super) fn cmd_encode(
         let bytes = djvu_rs::djvu_encode::encode_djvm_layered_shared_streaming(
             entries.len(),
             |idx| {
-                djvu_rs::png_io::decode_image_to_pixmap_with_policy(&entries[idx], policy)
+                djvu_rs::png_io::decode_image_to_pixmap_with_policy(&entries[idx], policy.clone())
                     .map_err(|e| PageDecodeError(e.to_string()))
             },
             q,
@@ -204,7 +205,7 @@ pub(super) fn cmd_encode(
     #[cfg(feature = "tiff")]
     if input_is_tiff(input)
         && matches!(quality, EncodeQualityArg::Auto | EncodeQualityArg::Lossless)
-        && let Some(bitmaps) = djvu_rs::png_io::decode_tiff_file_to_bitmaps(input, policy)?
+        && let Some(bitmaps) = djvu_rs::png_io::decode_tiff_file_to_bitmaps(input, policy.clone())?
     {
         if matches!(quality, EncodeQualityArg::Auto) {
             eprintln!("auto profile: Lossless (1-bit TIFF)");
@@ -439,7 +440,7 @@ pub(super) fn encode_tiff_page_bundle(
     use djvu_rs::segment::{SegmentOptions, segment_page};
 
     let quality = if matches!(quality, EncodeQualityArg::Auto) {
-        let mut reader = LazyTiffPages::new(file_bytes, input, policy)?;
+        let mut reader = LazyTiffPages::new(file_bytes, input, policy.clone())?;
         let mut all_bilevel = true;
         for _ in 0..page_count {
             let pm = reader.next_page()?;

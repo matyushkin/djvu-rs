@@ -71,7 +71,7 @@ pub enum DepthDownconversion {
 }
 
 /// Policy knobs applied while decoding raster inputs into [`Pixmap`](crate::Pixmap).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct IngestPolicy {
     pub alpha: AlphaCompositing,

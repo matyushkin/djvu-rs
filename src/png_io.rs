@@ -59,7 +59,7 @@ pub fn decode_png_to_pixmap_with_policy(
     let frame = reader.next_frame(&mut buf)?;
     buf.truncate(frame.buffer_size());
 
-    let mut data = expand_png_to_rgba(path, &info, color, depth, &buf, policy)?;
+    let mut data = expand_png_to_rgba(path, &info, color, depth, &buf, &policy)?;
     policy.alpha.apply(&mut data);
     Ok(Pixmap {
         width,
@@ -74,7 +74,7 @@ fn expand_png_to_rgba(
     color: png::ColorType,
     depth: png::BitDepth,
     buf: &[u8],
-    policy: IngestPolicy,
+    policy: &IngestPolicy,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let pixel_count = info.width as usize * info.height as usize;
     let mut data = Vec::with_capacity(pixel_count * 4);
@@ -161,7 +161,7 @@ fn expand_png16_to_rgba(
     buf: &[u8],
     data: &mut Vec<u8>,
     path: &Path,
-    policy: IngestPolicy,
+    policy: &IngestPolicy,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sample = |hi: u8, lo: u8| policy.downsample_u16_be(hi, lo);
     match color {
@@ -293,7 +293,7 @@ pub fn decode_tiff_file_to_pixmap_with_policy(
     path: &Path,
     policy: IngestPolicy,
 ) -> Result<Pixmap, Box<dyn std::error::Error>> {
-    let mut pages = tiff_ingest::decode_pages(path, policy, Some(1))?;
+    let mut pages = tiff_ingest::decode_pages(path, &policy, Some(1))?;
     Ok(pages.remove(0))
 }
 
@@ -306,7 +306,7 @@ pub fn decode_tiff_file_to_pixmaps(
     path: &Path,
     policy: IngestPolicy,
 ) -> Result<Vec<Pixmap>, Box<dyn std::error::Error>> {
-    tiff_ingest::decode_pages(path, policy, None)
+    tiff_ingest::decode_pages(path, &policy, None)
 }
 
 /// Count a (possibly multipage) TIFF's pages without decoding pixel data
@@ -372,7 +372,7 @@ pub fn decode_tiff_file_to_bitmaps(
     path: &Path,
     policy: IngestPolicy,
 ) -> Result<Option<Vec<crate::Bitmap>>, Box<dyn std::error::Error>> {
-    tiff_ingest::decode_bilevel_pages(path, policy)
+    tiff_ingest::decode_bilevel_pages(path, &policy)
 }
 
 // ── Orientation (shared by TIFF tag 274 and JPEG EXIF) ───────────────────────
@@ -494,7 +494,7 @@ mod tiff_ingest {
 
     pub(super) fn decode_pages(
         path: &Path,
-        policy: IngestPolicy,
+        policy: &IngestPolicy,
         limit: Option<usize>,
     ) -> Result<Vec<Pixmap>, BoxError> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -595,10 +595,10 @@ mod tiff_ingest {
         /// calling it more times than the file has pages returns a TIFF
         /// error from the underlying decoder rather than panicking.
         pub fn next_page(&mut self) -> Result<Pixmap, BoxError> {
-            check_page_icc(&mut self.decoder, &self.path, self.policy, self.next_index)?;
+            check_page_icc(&mut self.decoder, &self.path, &self.policy, self.next_index)?;
             let orientation = page_orientation(&mut self.decoder);
             let pm =
-                decode_current_page(&mut self.decoder, self.file_bytes, &self.path, self.policy)?;
+                decode_current_page(&mut self.decoder, self.file_bytes, &self.path, &self.policy)?;
             let mut pm = orient_pixmap(pm, orientation);
             self.policy.alpha.apply(&mut pm.data);
             let index = self.next_index;
@@ -618,7 +618,7 @@ mod tiff_ingest {
     fn check_page_icc(
         decoder: &mut FileDecoder<'_>,
         path: &Path,
-        policy: IngestPolicy,
+        policy: &IngestPolicy,
         page: usize,
     ) -> Result<(), BoxError> {
         use crate::ingest::IccHandling;
@@ -723,7 +723,7 @@ mod tiff_ingest {
 
     pub(super) fn decode_bilevel_pages(
         path: &Path,
-        policy: IngestPolicy,
+        policy: &IngestPolicy,
     ) -> Result<Option<Vec<Bitmap>>, BoxError> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut decoder = Decoder::new(Cursor::new(bytes.as_slice()))
@@ -801,7 +801,7 @@ mod tiff_ingest {
         decoder: &mut FileDecoder<'_>,
         file_bytes: &[u8],
         path: &Path,
-        policy: IngestPolicy,
+        policy: &IngestPolicy,
     ) -> Result<Pixmap, BoxError> {
         let (w, h) = decoder
             .dimensions()
@@ -993,7 +993,7 @@ mod tiff_ingest {
         decoder: &mut FileDecoder<'_>,
         file_bytes: &[u8],
         path: &Path,
-        policy: IngestPolicy,
+        policy: &IngestPolicy,
         w: u32,
         h: u32,
     ) -> Result<Pixmap, BoxError> {

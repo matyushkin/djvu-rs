@@ -185,26 +185,21 @@ mod serde_tests {
 
     #[test]
     fn map_area_roundtrip() {
-        let area = MapArea {
-            url: "https://example.com".to_string(),
-            description: "Link text".to_string(),
-            shape: Shape::Rect(ARect {
-                x: 0,
-                y: 0,
-                width: 50,
-                height: 30,
-            }),
-            border: None,
-            highlight: Some(Highlight {
-                color: Color {
-                    r: 255,
-                    g: 255,
-                    b: 0,
-                },
-            }),
-            target: None,
-            extra: Vec::new(),
-        };
+        let area = MapArea::new(Shape::Rect(ARect {
+            x: 0,
+            y: 0,
+            width: 50,
+            height: 30,
+        }))
+        .with_url("https://example.com".to_string())
+        .with_description("Link text".to_string())
+        .with_highlight(Some(Highlight {
+            color: Color {
+                r: 255,
+                g: 255,
+                b: 0,
+            },
+        }));
 
         let json = serde_json::to_string(&area).expect("serialize");
         let back: MapArea = serde_json::from_str(&json).expect("deserialize");
@@ -217,16 +212,14 @@ mod serde_tests {
 
     #[test]
     fn annotation_roundtrip() {
-        let ann = Annotation {
-            background: Some(Color {
+        let ann = Annotation::new()
+            .with_background(Some(Color {
                 r: 255,
                 g: 255,
                 b: 255,
-            }),
-            zoom: Some(100),
-            mode: Some("color".to_string()),
-            extra: Vec::new(),
-        };
+            }))
+            .with_zoom(Some(100))
+            .with_mode(Some("color".to_string()));
 
         let json = serde_json::to_string(&ann).expect("serialize");
         let back: Annotation = serde_json::from_str(&json).expect("deserialize");

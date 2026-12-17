@@ -211,7 +211,7 @@ enum Cmd {
         /// input's own decode (archival preset). Without it the archival
         /// preset re-encodes nothing.
         #[arg(long)]
-        max_ssim_loss: Option<f32>,
+        max_ssim_loss: Option<f64>,
         /// Let the archival preset re-encode JB2 text masks with lossy
         /// symbol matching, under the same --max-ssim-loss floor.
         #[arg(long)]

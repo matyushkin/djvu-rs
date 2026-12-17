@@ -1714,3 +1714,17 @@ fn extract_ccs_matches_per_pixel_scan() {
         }
     }
 }
+
+/// `AlignedRefine::default()` is the `LOSSLESS` setting, and each `with_*`
+/// method sets its own knob and leaves the others alone.
+#[test]
+fn aligned_refine_default_and_with_methods() {
+    assert_eq!(AlignedRefine::default(), AlignedRefine::LOSSLESS);
+    let tuned = AlignedRefine::default()
+        .with_max_dim_delta(3)
+        .with_max_hamming_fraction(0.1)
+        .with_add_to_dict(false);
+    assert_eq!(tuned.max_dim_delta, 3);
+    assert_eq!(tuned.max_hamming_fraction, 0.1);
+    assert!(!tuned.add_to_dict);
+}

@@ -10,6 +10,11 @@ use crate::text::{Rect, TextLayer, TextZone, TextZoneKind};
 ///
 /// Requires Tesseract and Leptonica to be installed on the system.
 /// Language data files must be available (e.g. `tessdata/eng.traineddata`).
+///
+/// The struct is `#[non_exhaustive]`: build it with [`TesseractBackend::new`]
+/// or [`TesseractBackend::with_tessdata`], so a later release can add a
+/// setting.
+#[non_exhaustive]
 pub struct TesseractBackend {
     /// Path to tessdata directory. `None` uses the system default.
     pub tessdata_dir: Option<String>,

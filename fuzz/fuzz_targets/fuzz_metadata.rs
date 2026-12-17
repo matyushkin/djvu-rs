@@ -218,26 +218,29 @@ fn shape(cur: &mut Cursor<'_>) -> Shape {
 }
 
 fn annotation_case(cur: &mut Cursor<'_>) {
-    let ann = Annotation {
-        background: (cur.next(2) == 0).then(|| color(cur)),
-        zoom: (cur.next(2) == 0).then(|| 10 + cur.next(400)),
-        mode: (cur.next(2) == 0)
-            .then(|| ["color", "bw", "fore", "back"][cur.next(4) as usize].to_string()),
-        extra: Vec::new(),
-    };
+    let ann = Annotation::new()
+        .with_background((cur.next(2) == 0).then(|| color(cur)))
+        .with_zoom((cur.next(2) == 0).then(|| 10 + cur.next(400)))
+        .with_mode(
+            (cur.next(2) == 0)
+                .then(|| ["color", "bw", "fore", "back"][cur.next(4) as usize].to_string()),
+        );
     let areas: Vec<MapArea> = (0..cur.next(5))
-        .map(|_| MapArea {
+        .map(|_| {
             // Strings pass through s-expression quoting — press on quotes,
             // backslashes, and non-ASCII.
-            url: format!("http://e.x/{}?q=\"{}\"", cur.next(100), cur.text(8)),
-            description: cur.text(20),
-            shape: shape(cur),
-            border: (cur.next(2) == 0).then(|| Border {
+            let url = format!("http://e.x/{}?q=\"{}\"", cur.next(100), cur.text(8));
+            let description = cur.text(20);
+            let shape = shape(cur);
+            let border = (cur.next(2) == 0).then(|| Border {
                 style: ["xor", "border #0000FF", "shadow_in 4"][cur.next(3) as usize].to_string(),
-            }),
-            highlight: (cur.next(2) == 0).then(|| Highlight { color: color(cur) }),
-            target: None,
-            extra: Vec::new(),
+            });
+            let highlight = (cur.next(2) == 0).then(|| Highlight { color: color(cur) });
+            MapArea::new(shape)
+                .with_url(url)
+                .with_description(description)
+                .with_border(border)
+                .with_highlight(highlight)
         })
         .collect();
 

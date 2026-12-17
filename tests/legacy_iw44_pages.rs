@@ -94,10 +94,7 @@ fn page_mut_reports_a_legacy_page_and_indexes_like_the_reader() {
     ));
 
     // Growing page 0 must move the DIRM offsets of the legacy pages after it.
-    let annotation = Annotation {
-        zoom: Some(150),
-        ..Annotation::default()
-    };
+    let annotation = Annotation::new().with_zoom(Some(150));
     edit.page_mut(0).unwrap().set_annotations(&annotation, &[]);
     let saved = edit.try_into_bytes().unwrap();
     assert!(saved.len() > bundle.len());

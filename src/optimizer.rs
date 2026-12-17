@@ -76,7 +76,7 @@ pub struct OptimizationRequest {
     /// where `ssim` compares the re-encode with the input's own decode over
     /// the luma channel. The archival preset re-encodes nothing without it.
     /// The lossless preset ignores it and warns.
-    pub max_ssim_loss: Option<f32>,
+    pub max_ssim_loss: Option<f64>,
     /// Let the archival preset re-encode JB2 masks with lossy symbol
     /// matching ([`Jb2EncodeOptions::lossy_text`]) under the same SSIM floor.
     /// Off by default: the text layer is what a scan is kept for.
@@ -111,7 +111,7 @@ impl OptimizationRequest {
     }
 
     /// Set a maximum permitted SSIM loss.
-    pub const fn with_max_ssim_loss(mut self, max_ssim_loss: f32) -> Self {
+    pub const fn with_max_ssim_loss(mut self, max_ssim_loss: f64) -> Self {
         self.max_ssim_loss = Some(max_ssim_loss);
         self
     }
@@ -422,16 +422,14 @@ const TARGET_SEARCH_STEPS: usize = 12;
 
 /// What the archival preset is allowed to do, once a floor is set.
 struct ArchivalPolicy {
-    /// Maximum permitted `1.0 - ssim`.
+    /// Maximum permitted `1.0 - ssim`, exactly as the request gave it.
     floor: f64,
-    /// The floor as the request gave it, for messages.
-    floor_given: f32,
     lossy_text: bool,
 }
 
 impl ArchivalPolicy {
     fn floor_text(&self) -> String {
-        format!("{}", self.floor_given)
+        format!("{}", self.floor)
     }
 }
 
@@ -881,8 +879,7 @@ impl Optimizer {
             }
             OptimizationPreset::Archival => match self.request.max_ssim_loss {
                 Some(floor) => Some(ArchivalPolicy {
-                    floor: f64::from(floor),
-                    floor_given: floor,
+                    floor,
                     lossy_text: self.request.lossy_text,
                 }),
                 None => {

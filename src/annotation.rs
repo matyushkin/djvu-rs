@@ -111,8 +111,13 @@ pub struct Highlight {
 }
 
 /// A clickable map area (hyperlink or highlight region) in a DjVu page.
+///
+/// The struct is `#[non_exhaustive]`: build one with [`MapArea::new`] and the
+/// `with_*` methods, so a later release can add a field. Reading a field and
+/// assigning to one work as before.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct MapArea {
     /// Target URL (empty string if no link).
     #[cfg_attr(feature = "serde", serde(default))]
@@ -138,9 +143,14 @@ pub struct MapArea {
 }
 
 /// Page-level annotation data.
+///
+/// The struct is `#[non_exhaustive]`: build one with [`Annotation::new`] (or
+/// [`Default`]) and the `with_*` methods, so a later release can add a field.
+/// Reading a field and assigning to one work as before.
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
+#[non_exhaustive]
 pub struct Annotation {
     /// Background color for the page view.
     pub background: Option<Color>,
@@ -153,6 +163,109 @@ pub struct Annotation {
     /// unchanged.
     #[cfg_attr(feature = "serde", serde(default))]
     pub extra: Vec<String>,
+}
+
+impl MapArea {
+    /// A map area with the given `shape`, no link, no description, no border
+    /// and no highlight.
+    #[must_use]
+    pub fn new(shape: Shape) -> Self {
+        Self {
+            url: String::new(),
+            target: None,
+            description: String::new(),
+            shape,
+            border: None,
+            highlight: None,
+            extra: Vec::new(),
+        }
+    }
+
+    /// Sets [`url`](Self::url).
+    #[must_use]
+    pub fn with_url(mut self, url: String) -> Self {
+        self.url = url;
+        self
+    }
+
+    /// Sets [`target`](Self::target).
+    #[must_use]
+    pub fn with_target(mut self, target: Option<String>) -> Self {
+        self.target = target;
+        self
+    }
+
+    /// Sets [`description`](Self::description).
+    #[must_use]
+    pub fn with_description(mut self, description: String) -> Self {
+        self.description = description;
+        self
+    }
+
+    /// Sets [`shape`](Self::shape).
+    #[must_use]
+    pub fn with_shape(mut self, shape: Shape) -> Self {
+        self.shape = shape;
+        self
+    }
+
+    /// Sets [`border`](Self::border).
+    #[must_use]
+    pub fn with_border(mut self, border: Option<Border>) -> Self {
+        self.border = border;
+        self
+    }
+
+    /// Sets [`highlight`](Self::highlight).
+    #[must_use]
+    pub fn with_highlight(mut self, highlight: Option<Highlight>) -> Self {
+        self.highlight = highlight;
+        self
+    }
+
+    /// Sets [`extra`](Self::extra).
+    #[must_use]
+    pub fn with_extra(mut self, extra: Vec<String>) -> Self {
+        self.extra = extra;
+        self
+    }
+}
+
+impl Annotation {
+    /// An annotation with no background, zoom or mode, and no extra forms.
+    /// Same as [`Annotation::default`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`background`](Self::background).
+    #[must_use]
+    pub fn with_background(mut self, background: Option<Color>) -> Self {
+        self.background = background;
+        self
+    }
+
+    /// Sets [`zoom`](Self::zoom).
+    #[must_use]
+    pub fn with_zoom(mut self, zoom: Option<u32>) -> Self {
+        self.zoom = zoom;
+        self
+    }
+
+    /// Sets [`mode`](Self::mode).
+    #[must_use]
+    pub fn with_mode(mut self, mode: Option<String>) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    /// Sets [`extra`](Self::extra).
+    #[must_use]
+    pub fn with_extra(mut self, extra: Vec<String>) -> Self {
+        self.extra = extra;
+        self
+    }
 }
 
 // ---- Entry points -----------------------------------------------------------
