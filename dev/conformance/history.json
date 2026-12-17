@@ -1,14 +1,5 @@
 [
   {
-    "timestamp": "2026-09-29T09:14:38+00:00",
-    "commit": "6da938daaf9c74f54902f88a7c1c6c8d0ee5afc9",
-    "status": "pass",
-    "pages_compared": 167,
-    "max_mismatch_pct": 0.0,
-    "corpus_digest": "baed323711cbb4cee23036b0249feb5c6508ce644485e0b5c9bfba27b9d8030a",
-    "failures": []
-  },
-  {
     "timestamp": "2026-09-29T10:31:32+00:00",
     "commit": "f4dd12c09afc0bb07b9cde0ecf23e7ed5fbca55f",
     "status": "pass",
@@ -893,6 +884,15 @@
   {
     "timestamp": "2026-12-17T04:10:08+00:00",
     "commit": "8b0a60b5b098606fa29c5ab0d87de06704322303",
+    "status": "pass",
+    "pages_compared": 167,
+    "max_mismatch_pct": 0.0,
+    "corpus_digest": "baed323711cbb4cee23036b0249feb5c6508ce644485e0b5c9bfba27b9d8030a",
+    "failures": []
+  },
+  {
+    "timestamp": "2026-12-17T10:26:10+00:00",
+    "commit": "cc6a82654713a30557da4d367ecf80e6843a6a30",
     "status": "pass",
     "pages_compared": 167,
     "max_mismatch_pct": 0.0,
