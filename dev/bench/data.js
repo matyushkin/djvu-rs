@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797519232354,
+  "lastUpdate": 1797536313937,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29416,6 +29416,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 33082000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0297113a1827bdae9c548b80a10d756f0cc99462",
+          "message": "fix: render PNG at the page's own resolution for --dpi 0, and stop an overflow in the text encoder (#1072)\n\n- djvu render --dpi 0 wrote a 1x1 PNG. 0 is now the page's own\n  resolution, as in PDF, EPUB and CBZ.\n- encode_text_layer panicked in a debug build when a zone box was too\n  large. It now computes in i64 and truncates, as its docs say.\n- djvu-jb2: fix a doc link that broke when the experimental feature is\n  off.",
+          "timestamp": "2026-12-17T21:16:12+02:00",
+          "tree_id": "73639874d8b16b0958c2c3472a1a8ecac6dec51a",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/0297113a1827bdae9c548b80a10d756f0cc99462"
+        },
+        "date": 1797536311648,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 109000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 6131000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 40615000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 38607000,
             "range": "± 0",
             "unit": "ns/iter"
           }
