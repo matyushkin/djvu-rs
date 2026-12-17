@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797435498751,
+  "lastUpdate": 1797473763699,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29032,6 +29032,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 38778000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9d38a3a67d5474eee7c66591c725641c350567f8",
+          "message": "feat(api)!: take internal helpers out of the stable API (#1062)\n\nItems that are plumbing or research leftovers leave the stable API before\nthe 1.0.0 freeze. Hiding an item now is cheap and can be undone without a\nbreak. Removing a public item after 1.0.0 would be a break.\n\npub(crate) (rows D3, D7):\n- optimizer::ProgressHook, optimizer::CancelHook\n- validate::check_document_limits\n- AlphaCompositing::apply, IngestPolicy::downsample_u16_be and\n  IngestPolicy::downsample_u16 (the last one is now tiff-only, as is its\n  only caller)\n\n#[doc(hidden)] (rows D2, D5, D6):\n- DjVuPage::extract_mask_indexed and djvu_jb2::decode_indexed. The root\n  crate and the ocr_word_dup_probe example need them, so pub(crate) is\n  not possible.\n- djvu_iff: emitted_size, framed_size, EmitPart, partial_emit,\n  partial_emit_with_offsets. emit stays public and visible.\n- djvu_jb2 encode: encode_jb2_dict_with_symbols[_refined],\n  encode_jb2_dict_with_blits[_refined], symbol_boxes_in_emission_order,\n  SymbolBox, EncodedBlit\n- cluster_shared_symbols_tunable, analyze_jb2_cc_stats, CcStats\n- DjVuPage::downgrade_render_cache, DjVuDocument::downgrade_render_caches,\n  DjVuDocument::enforce_cache_budget_with, CacheBudgetOptions\n\nThe review rows record what stays public and why. docs/migration.md has\none section for the group. docs/api-compatibility.md marks the hidden\ncache items as outside the freeze. The error type of png_io (rest of D7)\nis handled in a separate change.",
+          "timestamp": "2026-12-17T03:51:28+02:00",
+          "tree_id": "b7bb1f82fc67b42d3304e3f74d4f4a5e33750383",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/9d38a3a67d5474eee7c66591c725641c350567f8"
+        },
+        "date": 1797473761353,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 131000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7033000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 44943000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 43072000,
             "range": "± 0",
             "unit": "ns/iter"
           }
