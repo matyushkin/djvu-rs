@@ -423,6 +423,7 @@ pub fn probe_same_size_rec6_density(
 /// from the shared dict on this corpus" without round-tripping bytes.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
+#[doc(hidden)]
 pub struct CcStats {
     pub total_ccs: usize,
     /// rec-7: byte-exact match found in the running dict.
@@ -445,6 +446,7 @@ pub struct CcStats {
 /// per-CC accounting against `shared_symbols` using the same action-
 /// selection rules as [`encode_jb2_dict_with_shared`]. Pure observation —
 /// no bytes are emitted.
+#[doc(hidden)]
 pub fn analyze_jb2_cc_stats(page: &Bitmap, shared_symbols: &[Bitmap]) -> CcStats {
     let mut stats = CcStats::default();
     if page.width == 0 || page.height == 0 {

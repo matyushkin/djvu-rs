@@ -474,11 +474,11 @@ give a form that compiles on both 0.46 and 1.0.
 **Surface outside the stable API.** The review of the public surface
 before the freeze ([`api-review-1.0.md`](api-review-1.0.md)) moves the C
 API behind an `ffi` feature, hides the `wasm` module, removes the empty
-`jpeg` feature and renames the `image` feature to `image-0_25`. It also
-gives every error that held a formatted message a typed source, replaces
-`djvu_rs::Error` with a djvu-rs-owned enum, and removes error variants that
-nothing returned. The sections at the end of this release say what to
-change.
+`jpeg` feature, renames the `image` feature to `image-0_25` and takes
+internal helpers out of the stable API. It also gives every error that held
+a formatted message a typed source, replaces `djvu_rs::Error` with a
+djvu-rs-owned enum, and removes error variants that nothing returned. The
+sections at the end of this release say what to change.
 
 ### The `render_*` variants are removed
 
@@ -1547,6 +1547,44 @@ page name a viewer shows, which `#<title>` links refer to, or the id when the
 directory gives none. Like the report structs, `ComponentDirectoryEntry` is
 now `#[non_exhaustive]`: your code can read its fields but cannot build one
 with a struct literal, and a pattern that names its fields needs `..`.
+
+### Internal helpers leave the stable API
+
+These items were public, but they are plumbing or research code. Nothing in
+the public API needs them. Hiding an item now costs nothing; removing a
+public item after 1.0.0 would be a break. Two groups exist.
+
+Items that are now `pub(crate)` no longer compile outside djvu-rs:
+
+| Item | Use instead |
+|------|-------------|
+| `optimizer::ProgressHook` and `optimizer::CancelHook` | Pass a closure to `Optimizer::with_progress` or `Optimizer::with_cancel`. Neither method named these aliases in its signature. |
+| `validate::check_document_limits` | Set `ParseOptions::limits` and call `DjVuDocument::parse_with_options`. It returns the same typed error. |
+| `AlphaCompositing::apply` | Set the policy with `IngestPolicy::with_alpha` and decode with `png_io::decode_png_to_pixmap_with_policy` or `decode_image_to_pixmap_with_policy`. They apply it. |
+| `IngestPolicy::downsample_u16` and `IngestPolicy::downsample_u16_be` | Decode through the same `png_io` functions. They reduce 16-bit samples as the policy says. |
+
+Items that are now `#[doc(hidden)]` still compile, but they are internal to
+the workspace and can change in any release (see "Hidden items" in
+[API compatibility](api-compatibility.md)):
+
+| Item | Use instead |
+|------|-------------|
+| `DjVuPage::extract_mask_indexed` and `djvu_jb2::decode_indexed` | `DjVuPage::extract_mask` gives the mask without the per-pixel blit map. |
+| `djvu_iff::emitted_size`, `framed_size`, `partial_emit`, `partial_emit_with_offsets` and `EmitPart` | `djvu_iff::emit` writes a whole file. It stays public and visible. |
+| `djvu_jb2::encode_jb2_dict_with_symbols`, `encode_jb2_dict_with_symbols_refined`, `encode_jb2_dict_with_blits`, `encode_jb2_dict_with_blits_refined`, `symbol_boxes_in_emission_order`, `SymbolBox` and `EncodedBlit` | `encode_jb2_dict` and the other encoders listed in `jb2_encode`. |
+| `djvu_jb2::cluster_shared_symbols_tunable` | `cluster_shared_symbols`. The tunable form ignored one of its parameters. |
+| `djvu_jb2::analyze_jb2_cc_stats` and `CcStats` | None. They served corpus measurements. |
+| `DjVuPage::downgrade_render_cache`, `DjVuDocument::downgrade_render_caches`, `DjVuDocument::enforce_cache_budget_with` and `CacheBudgetOptions` | `evict_render_cache`, `retain_render_caches` and `enforce_cache_budget` stay stable. |
+
+```rust,ignore
+// Before: apply the alpha policy to pixels you decoded yourself
+let policy = IngestPolicy::default()
+    .with_alpha(AlphaCompositing::CompositeOnBackground { red: 255, green: 255, blue: 255 });
+policy.alpha.apply(&mut rgba);
+
+// After: let the decoder apply the policy
+let pixmap = djvu_rs::png_io::decode_png_to_pixmap_with_policy(path, policy)?;
+```
 
 ## Fixes that change results
 

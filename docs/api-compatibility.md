@@ -281,11 +281,16 @@ callers — existing `&mut` call sites keep compiling:
 | Item | Was | Is |
 |------|-----|-----|
 | `DjVuPage::evict_render_cache` | `&mut self` | `&self` |
-| `DjVuPage::downgrade_render_cache` | `&mut self` | `&self` |
+| `DjVuPage::downgrade_render_cache` (hidden) | `&mut self` | `&self` |
 | `DjVuDocument::retain_render_caches` | `&mut self` | `&self` |
 | `DjVuDocument::enforce_cache_budget` | `&mut self` | `&self` |
-| `DjVuDocument::enforce_cache_budget_with` | `&mut self` | `&self` |
-| `DjVuDocument::downgrade_render_caches` | `&mut self` | `&self` |
+| `DjVuDocument::enforce_cache_budget_with` (hidden) | `&mut self` | `&self` |
+| `DjVuDocument::downgrade_render_caches` (hidden) | `&mut self` | `&self` |
+
+Since 1.0.0 the three items marked "hidden" are `#[doc(hidden)]` and outside
+the freeze (see "Hidden items" in §1), as is `CacheBudgetOptions`. The
+stable eviction entry points are `evict_render_cache`, `retain_render_caches`
+and `enforce_cache_budget`.
 
 Behaviour also changed: the render caches are now bounded by default. See §7.
 

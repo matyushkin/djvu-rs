@@ -11,6 +11,7 @@ use super::*;
 #[cfg(feature = "std")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
+#[doc(hidden)]
 pub struct CacheBudgetOptions {
     /// C5_COMPRESS's cheaper middle tier: when true, a least-recently-used
     /// page over budget is first [`DjVuPage::downgrade_render_cache`]d —
@@ -579,6 +580,7 @@ impl DjVuDocument {
     /// C5_COMPRESS: like [`downgrade_render_caches`](Self::downgrade_render_caches)
     /// applied to every page — downgrade instead of drop.
     #[cfg(feature = "std")]
+    #[doc(hidden)]
     pub fn downgrade_render_caches(&self) {
         for p in &self.pages {
             p.downgrade_render_cache();
@@ -590,6 +592,7 @@ impl DjVuDocument {
     /// tier. Returns the bytes freed (net of any bytes still held by
     /// downgraded — not fully dropped — pages).
     #[cfg(feature = "std")]
+    #[doc(hidden)]
     pub fn enforce_cache_budget_with(
         &self,
         max_bytes: usize,
