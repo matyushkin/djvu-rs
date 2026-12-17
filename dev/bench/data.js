@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797504369518,
+  "lastUpdate": 1797507836292,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -29272,6 +29272,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 38675000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e0338bc342b2a55649a4c7038cd1e62c5b2e9c63",
+          "message": "feat(api)!: rename annotation::Rect to AreaRect and make maparea coordinates signed (#1068)\n\nannotation::Rect (bottom-left origin) and text::Rect (top-left origin)\nshared a name but had opposite y axes. Rename the annotation type to\nannotation::AreaRect, with no alias for the old name. text::Rect does not\nchange.\n\nDjVuLibre stores maparea coordinates as signed integers, so a file can hold\na negative one that u32 could not represent. AreaRect::x and AreaRect::y,\nand every point of Shape::Line and Shape::Poly, are now i32. Width and\nheight stay u32.\n\nThe parser read a negative coordinate as AnnotationError::InvalidNumber and\nfailed the whole annotation chunk. It now reads x, y and the line and poly\npoints as i32. A value outside i32, and a negative width or height, still\ngive InvalidNumber. The encoder already wrote the number as text, so a\nnegative coordinate round-trips.\n\nConsumers add a signed origin and an unsigned size in i64. The shared\nshape_bbox uses abs_diff for the size of a polygon or line, and\nflip_y_bottom saturates. The PDF link rectangle keeps a negative origin.\nThe EPUB link overlay clips to the page and drops a link wholly outside it.\nBefore, x + width could overflow u32 on a hostile file.\n\nTests cover parsing, round-trip, i32 limits, serde, PDF and EPUB export with\na negative origin, and the Python bindings. docs/migration.md has a new\nsection; row G6 of the API review is filled in.\n\nRow G6.",
+          "timestamp": "2026-12-17T13:20:02+02:00",
+          "tree_id": "110f4678ea9d2185fe25b7b93d03c851abd6affc",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/e0338bc342b2a55649a4c7038cd1e62c5b2e9c63"
+        },
+        "date": 1797507833768,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 142000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7421000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 46930000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45275000,
             "range": "± 0",
             "unit": "ns/iter"
           }
