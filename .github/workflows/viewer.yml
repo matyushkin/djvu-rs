@@ -59,13 +59,13 @@ jobs:
           node-version: '22'
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: wasm-pack@0.13.1
 
       # The package build needs it for THIRD_PARTY_NOTICES when CI is set.
       - name: Install cargo-about
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about
 
