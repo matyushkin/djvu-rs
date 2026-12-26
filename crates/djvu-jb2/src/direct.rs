@@ -58,6 +58,26 @@ pub(crate) const REFINE_PIXEL_WORK: usize = 4;
 pub(super) const MAX_TOTAL_BLIT_PIXELS: usize = 256 * 1024 * 1024; // 256 MP total blit work — prevents type-7 DoS
 pub(super) const MAX_RECORDS: usize = 65_536; // 64 K records per stream — prevents DoS via record-loop spin on exhausted ZP input
 
+/// Upper bound on [`page_record_budget`], whatever the page size.
+///
+/// Dense 400 DPI pages reach about 114 K records on 14 MP, so a page at the
+/// 64 MP limit with the same density needs about 520 K.
+pub(super) const MAX_PAGE_RECORDS: usize = 1024 * 1024;
+
+/// Record budget of one page stream. A comment octet costs one record.
+///
+/// A valid page needs about one record per connected component, and dense
+/// 400 DPI halftone pages exceed [`MAX_RECORDS`]. Every component needs at
+/// least a 2 × 2 cell, so allow one record per such cell beyond the fixed
+/// allowance.
+///
+/// ZP decodes a skewed record type from a fraction of a bit, so a stream of
+/// about 100 bytes can encode millions of records before its input runs out.
+/// [`MAX_PAGE_RECORDS`] bounds that work on a page that declares a large size.
+pub(super) fn page_record_budget(page_pixels: usize) -> usize {
+    (MAX_RECORDS + page_pixels / 4).min(MAX_PAGE_RECORDS)
+}
+
 /// Check that decoding a `w × h` symbol won't exceed per-symbol or stream-total budgets.
 ///
 /// The stream total grows by `pixels × work` (`work` = 1 for direct records,

@@ -193,6 +193,10 @@ pub(super) fn decode_dictionary_with_pool(
             // 10 — comment: skip bytes
             10 => {
                 let length = decode_num(&mut zp, &mut comment_length_ctx, 0, 262142) as usize;
+                record_count += length;
+                if record_count > MAX_RECORDS {
+                    return Err(Jb2Error::TooManyRecords);
+                }
                 // Consume ALL `length` octets: decode_num is ZP-stateful, so
                 // skipping any (e.g. capping the loop) desynchronizes the
                 // arithmetic coder for every following record — silent corruption.
