@@ -18095,3 +18095,44 @@ two directories. Not measured: bench times on a CI runner with the fix. The
 modelled link is not the real linker. PRs #1062 and #1063 were also red, but
 they change code, so they do not isolate this cause. A PR that changes code
 still moves code, so the note about code layout stays in the re-check comment.
+
+### DOWNSCALE_COLUMN_HOIST: footprints computed once per render, not per pixel — **Kept** (2026-12-27)
+
+**Issue.** The geometry fix (`Step` with 28 extra fraction bits, footprints
+that end where the next one starts) made downscaled renders slower. The
+bilevel path computed the column and row ranges of the box for every pixel.
+The colour path copied its column entry for every pixel, and the entry grew
+from 3 to 8 fields.
+
+**Approach.** The bilevel area-average path uses the `AreaAvgX` table that the
+colour path already had, and hoists the row range. Both loops walk the table by
+reference (`zip`) and do not look up and copy an entry.
+
+**Numbers.** Apple M1 Max, `RAYON_NUM_THREADS=1`, prebuilt `render` benches at
+paths of equal length, 7 alternating rounds in both orders, best round. Base is
+`75e7b05`, before the geometry fix.
+
+| Bench | Base, ms | Fix | Fix + hoist |
+|---|---|---|---|
+| `render_page/dpi/72` | 0.045 | +22.5 % | −33.8 % |
+| `render_corpus_bilevel_dpi/dpi/72` | 0.948 | +21.2 % | −33.2 % |
+| `render_corpus_bilevel_dpi/dpi/150` | 4.954 | +13.6 % | −28.7 % |
+| `render_scaled_0.5x/bilinear` | 0.022 | +20.7 % | −31.9 % |
+| `render_colorbook` | 2.681 | +17.0 % | −26.5 % |
+| `color_downscale_cached` | 2.596 | +17.4 % | −25.3 % |
+| `color_downscale_mixed_cached` | 10.889 | −0.5 % | −19.7 % |
+| `render_scaled_large_colorbook/bilinear` | 7.569 | +5.3 % | −22.3 % |
+| `render_corpus_color` (native) | 24.546 | −5.3 % | −6.1 % |
+
+The machine was under load (load average about 100) and single rounds of the
+base spread by 48 to 149 %. The medians of the 7 rounds agree with the best
+rounds within 8 points. An earlier multi-threaded run on the same machine was
+discarded: its rounds disagreed by up to 500 %.
+
+Output: 1 000 renders of 54 files (10 widths, first 3 pages, whole pixmap and
+row streaming) are byte-identical with and without the hoist.
+
+**Decision.** Kept.
+
+**Reason.** It removes the cost of the geometry fix and leaves downscaled
+renders faster than before it. Not measured: x86-64, and a quiet machine.

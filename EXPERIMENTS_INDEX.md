@@ -2,7 +2,7 @@
 
 
 
-Navigation map for `PERF_EXPERIMENTS.md`. Read this first; open the full entry only when you need numbers or code. Updated: 2026-12-17.
+Navigation map for `PERF_EXPERIMENTS.md`. Read this first; open the full entry only when you need numbers or code. Updated: 2026-12-27.
 
 **Maintenance rule:** every `###` entry appended to `PERF_EXPERIMENTS.md` gets a row here in the same PR. A 2026-07-10 audit found ~75 entries missing (the 2026-06-09..19 compositor sweep, the 2026-07-01/02 perf-swarm + parallelism sweeps, round 56, and everything before 2026-05-16); four freshly-filed experiment issues (#587, #574, #560, #564) had to be closed as already-answered by those unindexed entries. An incomplete index actively causes duplicate work.
 
@@ -16,6 +16,7 @@ Status: **K** = Kept · **R** = Reverted · **X** = Rejected · **D** = Diagnost
 
 | ID | Date | Component | Status | Effect | Notes / Related |
 |----|------|-----------|--------|--------|-----------------|
+| DOWNSCALE_COLUMN_HOIST | 2026-12-27 | render (bilevel and colour downscale, `src/djvu_render/composite.rs`) | **K** | Against the code before the geometry fix: the fix alone −0.5…+22.5 %, with the hoist −19.7…−33.8 % on the downscale benches (Apple M1 Max, 1 thread, best of 7 alternating rounds, loaded machine); byte-identical over 1 000 renders | The bilevel path shares the `AreaAvgX` column table; both loops walk it by reference. Not measured on x86-64. Follow-up of AREA_AVG_ROW_HOIST |
 | BENCH_BASE_PATH_LENGTH | 2026-12-17 | CI (bench gate, `.github/workflows/bench.yml`) | **D** / K | The gate failed PRs that change no code: #1069 (comments only) 14 rows at +5.9…+20.8 % after the 3-round re-check, #1043 (version only) 5 rows. The merge base was built in `../base-src`, a path one byte longer than the checkout. Linux objects of one commit: 3 485 of 3 617 (`render`) and 3 532 of 3 678 (`codecs`) text sections move by 32 bytes; with equal path lengths none moves | The benches embed `env!("CARGO_MANIFEST_DIR")`. The gate now builds the merge base at a path of the same length and with the same `Cargo.lock`. Not measured on a CI runner yet. Follow-up to BENCH_SAME_RUNNER_GATE_E2E |
 | FUZZ_FULL_REPLAY_CHECK | 2026-12-09 | CI (fuzz, `.github/workflows/fuzz.yml`) | **K** | Cached `fuzz_full` replay took 109–223 s across eight runs on `main`. Weekly minimisation cut the corpus from 1 174 to 937 files and left 39 s for fuzzing | #1029, follow-up to FUZZ_FULL_RENDER_REACH. `fuzz_full` budget raised to 420 s; sampling the corpus rejected |
 | FUZZ_GRAPH_STRUCTURED | 2026-12-03 | Fuzz harness (`fuzz_graph_structured`, `src/component_graph.rs`) | **D** | `fuzz_graph` covers 78 % of the lines of `component_graph.rs` and never reached the cycle branch, a two-step INCL chain or a duplicate identity (5 minutes, 235 473 runs). A target that builds the bundle from a described graph covers 89 %, with all of those, and checks the reported issues against the description: 2 204 017 runs in 10 minutes, no failure | #1031, follow-up of FUZZ_FULL_RENDER_REACH. Cause: the DIRM directory is BZZ-compressed. Not done: the limit branches; the depth limit (65 536) cannot fire with a `u16` DIRM count |

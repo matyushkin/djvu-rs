@@ -79,7 +79,7 @@ fn composite_bilevel_one_maps_mask_to_black_and_white() {
     let ctx = synth_ctx(&opts, 8, 1, None, Some(&mask), &lut, 8, 1);
 
     let mut row = vec![0u8; 8 * 4];
-    composite_rows_bilevel_one(&ctx, 0, Step::new(1, 1), Step::new(1, 1), &mut row);
+    composite_rows_bilevel_one(&ctx, 0, Step::new(1, 1), Step::new(1, 1), &mut row, None);
 
     for x in 0..8usize {
         let p = &row[x * 4..x * 4 + 4];

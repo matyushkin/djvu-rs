@@ -614,11 +614,8 @@ pub(super) fn sample_area_avg_bounds(
     }
 }
 
-/// Coverage-weighted bilevel downscale: returns the fraction of set mask bits in
-/// the output pixel's footprint as a gray value (0 = all background, 255 = all foreground).
-///
-/// Used by `composite_rows_bilevel_one` for anti-aliased text at downscale DPIs.
-#[inline]
+/// [`mask_box_coverage_bounds`] of the footprint at `(fx, fy)`, for tests.
+#[cfg(test)]
 pub(super) fn mask_box_coverage(
     mask: &crate::bitmap::Bitmap,
     fx: u32,
@@ -631,7 +628,10 @@ pub(super) fn mask_box_coverage(
     mask_box_coverage_bounds(mask, x0, x1, y0, y1)
 }
 
-/// [`mask_box_coverage`] over `[x0, x1) x [y0, y1)`, for callers that hoist the ranges.
+/// Coverage-weighted bilevel downscale: returns the fraction of set mask bits in
+/// `[x0, x1) x [y0, y1)` as a gray value (0 = all background, 255 = all foreground).
+///
+/// Used for anti-aliased text at downscale DPIs; callers hoist the ranges.
 #[inline]
 pub(super) fn mask_box_coverage_bounds(
     mask: &crate::bitmap::Bitmap,
@@ -685,11 +685,11 @@ pub(super) fn mask_box_coverage_bounds(
 /// Treats each set mask bit as full foreground coverage (255) and each clear
 /// bit as full background coverage (0), then blends the four nearest mask
 /// pixels the same way [`sample_bilinear`] blends a [`Pixmap`] — mirroring
-/// `mask_box_coverage`'s box-average approach used at *downscale*, but for the
+/// `mask_box_coverage_bounds`'s box-average approach used at *downscale*, but for the
 /// opposite direction.
 ///
 /// Returns the interpolated foreground fraction, 0 (all background) ..= 255
-/// (all foreground) — same convention as `mask_box_coverage`.
+/// (all foreground) — same convention as `mask_box_coverage_bounds`.
 ///
 /// Opt-in via [`RenderOptions::mask_aa`]: DjVuLibre hard-edges the mask under
 /// zoom, so this is a deliberate, judged divergence from the reference
