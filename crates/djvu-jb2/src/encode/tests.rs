@@ -223,6 +223,30 @@ fn lossless_falls_back_to_direct_over_record_limit() {
     assert_eq!(decoded.data, page.data);
 }
 
+/// Dense scans carry one record per speck. DjVuLibre decodes such pages, so
+/// the page record limit must grow with the page area.
+#[test]
+fn dense_page_over_the_fixed_record_limit_decodes() {
+    let (w, h) = (600u32, 480u32);
+    let page = make_bitmap(w, h, |x, y| x % 2 == 0 && y % 2 == 0);
+    assert!((w / 2 * h / 2) as usize > crate::MAX_RECORDS);
+    let dense = encode_jb2_dict(&page);
+    let decoded = jb2::decode(&dense, None).expect("decode failed");
+    assert_eq!(decoded.data, page.data);
+    let (indexed, _) = jb2::decode_indexed(&dense, None).expect("indexed decode failed");
+    assert_eq!(indexed.data, page.data);
+}
+
+/// The budget stops growing, so a tiny stream that declares a huge page
+/// cannot ask for tens of millions of records.
+#[test]
+fn page_record_budget_is_capped() {
+    use crate::direct::{MAX_PAGE_RECORDS, page_record_budget};
+    assert_eq!(page_record_budget(0), crate::MAX_RECORDS);
+    assert!(page_record_budget(14_000_000) > 114_000);
+    assert_eq!(page_record_budget(64 * 1024 * 1024), MAX_PAGE_RECORDS);
+}
+
 /// A page above 16 MP with more components than the record limit falls
 /// back to direct tiles, and those tiles must decode: the decoder's page
 /// budget used to stop at 16 MP of symbol pixels.

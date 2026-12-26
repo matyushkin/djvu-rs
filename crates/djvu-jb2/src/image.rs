@@ -133,18 +133,19 @@ pub(super) fn decode_image_with_pool(
     // Main decode loop — capped to prevent infinite spin when ZP input is exhausted
     let max_sym_px = MAX_PAGE_SYMBOL_WORK;
     let mut record_count = 0usize;
+    let max_records = page_record_budget(page_size);
     loop {
         if zp.synthetic_bytes() > ZP_EOF_SLACK_BYTES {
             // ZP input is exhausted and the record loop is now spinning on
             // synthetic `0xFF` fill: every record decoded past this point comes
             // from padding, including types that decode no symbol (7/9/10) and
             // so never reach `check_symbol_decode_budget`. Bail well before
-            // MAX_RECORDS so corrupt/truncated streams stop fast. A valid stream
+            // the record budget so corrupt/truncated streams stop fast. A valid stream
             // reaches its type-11 end record while `synthetic_bytes` is still
             // within the look-ahead slack, so this never rejects a good page.
             return Err(Jb2Error::Truncated);
         }
-        if record_count >= MAX_RECORDS {
+        if record_count >= max_records {
             return Err(Jb2Error::TooManyRecords);
         }
         record_count += 1;
@@ -345,6 +346,10 @@ pub(super) fn decode_image_with_pool(
             // 10 — comment: skip bytes
             10 => {
                 let length = decode_num(&mut zp, &mut comment_length_ctx, 0, 262142) as usize;
+                record_count += length;
+                if record_count > max_records {
+                    return Err(Jb2Error::TooManyRecords);
+                }
                 // Consume ALL `length` octets: decode_num is ZP-stateful, so
                 // skipping any (e.g. capping the loop) desynchronizes the
                 // arithmetic coder for every following record — silent corruption.
@@ -450,18 +455,19 @@ pub(super) fn decode_image_indexed_with_pool(
 
     let max_sym_px = MAX_PAGE_SYMBOL_WORK;
     let mut record_count = 0usize;
+    let max_records = page_record_budget(page_size);
     loop {
         if zp.synthetic_bytes() > ZP_EOF_SLACK_BYTES {
             // ZP input is exhausted and the record loop is now spinning on
             // synthetic `0xFF` fill: every record decoded past this point comes
             // from padding, including types that decode no symbol (7/9/10) and
             // so never reach `check_symbol_decode_budget`. Bail well before
-            // MAX_RECORDS so corrupt/truncated streams stop fast. A valid stream
+            // the record budget so corrupt/truncated streams stop fast. A valid stream
             // reaches its type-11 end record while `synthetic_bytes` is still
             // within the look-ahead slack, so this never rejects a good page.
             return Err(Jb2Error::Truncated);
         }
-        if record_count >= MAX_RECORDS {
+        if record_count >= max_records {
             return Err(Jb2Error::TooManyRecords);
         }
         record_count += 1;
@@ -704,6 +710,10 @@ pub(super) fn decode_image_indexed_with_pool(
             9 => {}
             10 => {
                 let length = decode_num(&mut zp, &mut comment_length_ctx, 0, 262142) as usize;
+                record_count += length;
+                if record_count > max_records {
+                    return Err(Jb2Error::TooManyRecords);
+                }
                 // Consume ALL `length` octets: decode_num is ZP-stateful, so
                 // skipping any (e.g. capping the loop) desynchronizes the
                 // arithmetic coder for every following record — silent corruption.
