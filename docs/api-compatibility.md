@@ -399,7 +399,8 @@ of ceilings lives in [`../SECURITY.md`](../SECURITY.md#decode-time-resource-ceil
 |------|-------|----------|
 | JB2 symbol pixels (per symbol / per stream) | 16 MP / 256 MP | `MAX_SYMBOL_PIXELS` / `MAX_TOTAL_SYMBOL_PIXELS` |
 | JB2 page symbol work / blit pixels | 64 M work units (a refinement pixel costs 4, a direct pixel 1) / 256 MP | `MAX_PAGE_SYMBOL_WORK` / `MAX_TOTAL_BLIT_PIXELS` |
-| JB2 record count | 65 536 | `MAX_RECORDS` |
+| JB2 record count, dictionary | 65 536 | `MAX_RECORDS` |
+| JB2 record count, page | 65 536 + one per 4 page pixels, at most 1 048 576; a comment octet counts as one record | `page_record_budget` |
 | IW44 declared image | 64 MP | checked in `decode_chunk` |
 | BZZ block / total output | 4 MiB / 256 MiB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
 | IFF / FORM nesting depth | 64 | `MAX_IFF_DEPTH` |
