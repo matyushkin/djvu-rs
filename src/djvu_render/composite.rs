@@ -559,6 +559,9 @@ pub(super) fn composite_into(
 
     let row_stride = ctx.out_w as usize * 4;
 
+    let downscale = fx_step.shrinks() || fy_step.shrinks();
+    let area_avg_x = downscale.then(|| precompute_area_avg_x(ctx, fx_step));
+
     // Bilevel fast path: JB2-only page (no IW44 bg, no FG44, no palette).
     // Skips bilinear sampling and gamma LUT — just white fill + black mask writes.
     // Writes alpha=255 inline; returns early before the general compositor loop.
@@ -571,7 +574,14 @@ pub(super) fn composite_into(
                 .par_chunks_exact_mut(row_stride)
                 .enumerate()
                 .for_each(|(oy, row)| {
-                    composite_rows_bilevel_one(ctx, oy as u32, fx_step, fy_step, row);
+                    composite_rows_bilevel_one(
+                        ctx,
+                        oy as u32,
+                        fx_step,
+                        fy_step,
+                        row,
+                        area_avg_x.as_deref(),
+                    );
                 });
         }
         #[cfg(not(feature = "parallel"))]
@@ -579,13 +589,18 @@ pub(super) fn composite_into(
             .chunks_exact_mut(row_stride)
             .enumerate()
         {
-            composite_rows_bilevel_one(ctx, oy as u32, fx_step, fy_step, row);
+            composite_rows_bilevel_one(
+                ctx,
+                oy as u32,
+                fx_step,
+                fy_step,
+                row,
+                area_avg_x.as_deref(),
+            );
         }
         return Ok(());
     }
 
-    let downscale = fx_step.shrinks() || fy_step.shrinks();
-    let area_avg_x = downscale.then(|| precompute_area_avg_x(ctx, fx_step));
     let bilinear_x = (!downscale)
         .then(|| precompute_bilinear_x(ctx, fx_step))
         .flatten();
@@ -679,19 +694,27 @@ where
 
     let row_stride = ctx.out_w as usize * 4;
 
+    let downscale = fx_step.shrinks() || fy_step.shrinks();
+    let area_avg_x = downscale.then(|| precompute_area_avg_x(ctx, fx_step));
+
     // Bilevel fast path: JB2-only page (no IW44 bg, no FG44, no palette).
     if ctx.bg.is_none() && ctx.fg44.is_none() && ctx.fg_palette.is_none() {
         let mut row_buf = vec![0u8; row_stride];
         for oy in 0..ctx.out_h {
-            composite_rows_bilevel_one(ctx, oy, fx_step, fy_step, &mut row_buf);
+            composite_rows_bilevel_one(
+                ctx,
+                oy,
+                fx_step,
+                fy_step,
+                &mut row_buf,
+                area_avg_x.as_deref(),
+            );
             sink(oy as usize, &row_buf);
         }
         return Ok(());
     }
 
     let mut row_buf = vec![0u8; row_stride];
-    let downscale = fx_step.shrinks() || fy_step.shrinks();
-    let area_avg_x = downscale.then(|| precompute_area_avg_x(ctx, fx_step));
     let bilinear_x = (!downscale)
         .then(|| precompute_bilinear_x(ctx, fx_step))
         .flatten();
@@ -732,6 +755,7 @@ pub(super) fn composite_rows_bilevel_one(
     fx_step: Step,
     fy_step: Step,
     row_buf: &mut [u8],
+    area_avg_x: Option<&[AreaAvgX]>,
 ) {
     let mask = match ctx.mask {
         Some(m) => m,
@@ -847,10 +871,10 @@ pub(super) fn composite_rows_bilevel_one(
     // I3-downscale: all-white band fast path for the anti-aliased path. The
     // source mask band [y0, y1) for this output row is row-invariant (fy is
     // fixed), so if it has no foreground bits every output pixel's coverage is 0
-    // → white. One NEON-vectorised scan replaces out_w `mask_box_coverage` calls
+    // → white. One NEON-vectorised scan replaces out_w coverage calls
     // (each of which itself scans the band). Only `mask_shift == 0` is covered —
     // the max-pool sub-path indexes the mask at a coarser resolution. The y range
-    // is `mask_box_coverage`'s; `y1 <= y0` only for a mask without rows.
+    // is the coverage box's; `y1 <= y0` only for a mask without rows.
     if downscale && ctx.mask_shift == 0 {
         let stride = mask.row_stride();
         let (y0, y1) = area_range(mask.height, fy, fy_step.at(oy + ctx.offset_y + 1) - fy);
@@ -859,37 +883,41 @@ pub(super) fn composite_rows_bilevel_one(
             row_buf.fill(255);
             return;
         }
+        // Anti-aliased: coverage fraction → gray, over the hoisted ranges.
+        let owned;
+        let xs = match area_avg_x {
+            Some(xs) => xs,
+            None => {
+                owned = precompute_area_avg_x(ctx, fx_step);
+                &owned
+            }
+        };
+        let (y0, y1) = (y0 as u32, y1 as u32);
+        for (pixel, ax) in row_buf.as_chunks_mut::<4>().0.iter_mut().zip(xs) {
+            let ch = 255 - mask_box_coverage_bounds(mask, ax.mask_x0, ax.mask_x1, y0, y1);
+            *pixel = [ch, ch, ch, 255];
+        }
+        return;
     }
 
-    let starts = fx_step.starting_at(ctx.offset_x);
-    let ends = fx_step.starting_at(ctx.offset_x + 1);
-    let fy_end = fy_step.at(oy + ctx.offset_y + 1);
-    for ((pixel, column), end) in row_buf
+    for (pixel, column) in row_buf
         .as_chunks_mut::<4>()
         .0
         .iter_mut()
-        .zip(starts)
-        .zip(ends)
+        .zip(fx_step.starting_at(ctx.offset_x))
     {
-        let (fx, fx_end) = (column.start(), end.start());
+        let fx = column.start();
         let px = column.pixel().min(ctx.page_w.saturating_sub(1));
 
         // ch = 0 → black (foreground), 255 → white (background).
-        // At downscale, count the fraction of foreground mask bits in the output pixel's
-        // footprint (anti-aliased). At 1:1, use the exact mask bit (binary).
         let ch = if downscale {
-            if ctx.mask_shift > 0 {
-                // Subsampled max-pool mask: one boolean covers the footprint already.
-                let dpx = fx >> (FRACBITS + ctx.mask_shift);
-                let dpy = fy >> (FRACBITS + ctx.mask_shift);
-                if dpx < mask.width && dpy < mask.height && mask.get(dpx, dpy) {
-                    0u8
-                } else {
-                    255u8
-                }
+            // Subsampled max-pool mask: one boolean covers the footprint already.
+            let dpx = fx >> (FRACBITS + ctx.mask_shift);
+            let dpy = fy >> (FRACBITS + ctx.mask_shift);
+            if dpx < mask.width && dpy < mask.height && mask.get(dpx, dpy) {
+                0u8
             } else {
-                // Anti-aliased: coverage fraction → gray.
-                255 - mask_box_coverage(mask, fx, fy, fx_end - fx, fy_end - fy)
+                255u8
             }
         } else if ctx.opts.mask_aa && ctx.mask_shift == 0 {
             // D_AA_ZOOM (opt-in): this branch is only reachable past the exact
@@ -1685,7 +1713,7 @@ pub(super) fn composite_rows_area_avg_one(
     // mask footprint's y-band [y0, y1) is row-invariant; if it has no foreground
     // bits, `mask_box_any` would return false for every output pixel, so the
     // `!mask_all_bg &&` short-circuit skips the per-pixel footprint scan entirely.
-    // For `mask_shift == 0` the y range matches `mask_box_coverage`.
+    // For `mask_shift == 0` the y range matches the coverage box.
     //
     // AREA_AVG_ROW_HOIST: the max-pool sub-path (mask_shift > 0) reads one
     // coarse-mask row per output row, so take that row once here and give it
@@ -1723,9 +1751,13 @@ pub(super) fn composite_rows_area_avg_one(
         _ => None,
     };
 
-    let column = |ox: usize| match area_avg_x.and_then(|xs| xs.get(ox)) {
-        Some(ax) => *ax,
-        None => column_footprint(ctx, fx_step, ox as u32 + ctx.offset_x),
+    let owned;
+    let xs = match area_avg_x {
+        Some(xs) => xs,
+        None => {
+            owned = precompute_area_avg_x(ctx, fx_step);
+            &owned
+        }
     };
     let bg_sample = |ax: &AreaAvgX| -> (u8, u8, u8) {
         // `bg_y` is `Some` exactly when `ctx.bg` is.
@@ -1760,14 +1792,13 @@ pub(super) fn composite_rows_area_avg_one(
 
     // A row whose band holds no foreground is background only (#438).
     if mask_all_bg {
-        for (ox, pixel) in row_buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            put(pixel, bg_sample(&column(ox)));
+        for (pixel, ax) in row_buf.as_chunks_mut::<4>().0.iter_mut().zip(xs) {
+            put(pixel, bg_sample(ax));
         }
         return;
     }
 
-    for (ox, pixel) in row_buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let ax = column(ox);
+    for (pixel, ax) in row_buf.as_chunks_mut::<4>().0.iter_mut().zip(xs) {
         let (fx, fx_end) = (ax.fx, ax.fx_end);
 
         // #439: anti-aliased colour downscale. `coverage` (0..255) is the fraction
@@ -1805,13 +1836,13 @@ pub(super) fn composite_rows_area_avg_one(
         };
 
         let rgb = if coverage == 0 {
-            bg_sample(&ax)
+            bg_sample(ax)
         } else if coverage == 255 {
             fg_sample()
         } else {
             // Partially covered edge pixel: blend fg over bg by coverage.
             let (fr, fg_, fb) = fg_sample();
-            let (br, bg_, bb) = bg_sample(&ax);
+            let (br, bg_, bb) = bg_sample(ax);
             let c = coverage as u32;
             let ic = 255 - c;
             let mix = |f: u8, b: u8| ((c * f as u32 + ic * b as u32 + 127) / 255) as u8;

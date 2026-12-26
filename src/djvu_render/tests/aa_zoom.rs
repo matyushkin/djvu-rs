@@ -41,7 +41,7 @@ fn composite_bilevel_one_mask_aa_disabled_matches_nearest_at_upscale() {
     let fx_step = Step::new(1, 2); // 2× upscale
     let fy_step = Step::new(1, 2);
     let mut row = vec![0u8; 8 * 4];
-    composite_rows_bilevel_one(&ctx, 0, fx_step, fy_step, &mut row);
+    composite_rows_bilevel_one(&ctx, 0, fx_step, fy_step, &mut row, None);
 
     // Nearest-neighbour duplication of source pixels [0,0,1,1,2,2,3,3];
     // only source pixel 0 is foreground (black), rest background (white).
@@ -74,7 +74,7 @@ fn composite_bilevel_one_mask_aa_enabled_smooths_edge_at_upscale() {
     let fx_step = Step::new(1, 2);
     let fy_step = Step::new(1, 2);
     let mut row = vec![0u8; 8 * 4];
-    composite_rows_bilevel_one(&ctx, 0, fx_step, fy_step, &mut row);
+    composite_rows_bilevel_one(&ctx, 0, fx_step, fy_step, &mut row, None);
 
     // x=0 lands exactly on the set bit → still pure black.
     assert_eq!(&row[0..4], [0, 0, 0, 255], "x=0 exact sample stays black");
@@ -101,7 +101,14 @@ fn composite_bilevel_one_mask_aa_is_noop_at_native_scale() {
     let opts_off = RenderOptions::default();
     let ctx_off = synth_ctx(&opts_off, 4, 1, None, Some(&mask), &lut, 4, 1);
     let mut row_off = vec![0u8; 4 * 4];
-    composite_rows_bilevel_one(&ctx_off, 0, Step::new(1, 1), Step::new(1, 1), &mut row_off);
+    composite_rows_bilevel_one(
+        &ctx_off,
+        0,
+        Step::new(1, 1),
+        Step::new(1, 1),
+        &mut row_off,
+        None,
+    );
 
     let opts_on = RenderOptions {
         mask_aa: true,
@@ -109,7 +116,14 @@ fn composite_bilevel_one_mask_aa_is_noop_at_native_scale() {
     };
     let ctx_on = synth_ctx(&opts_on, 4, 1, None, Some(&mask), &lut, 4, 1);
     let mut row_on = vec![0u8; 4 * 4];
-    composite_rows_bilevel_one(&ctx_on, 0, Step::new(1, 1), Step::new(1, 1), &mut row_on);
+    composite_rows_bilevel_one(
+        &ctx_on,
+        0,
+        Step::new(1, 1),
+        Step::new(1, 1),
+        &mut row_on,
+        None,
+    );
 
     assert_eq!(row_off, row_on, "mask_aa must not affect native 1:1 scale");
 }
@@ -131,7 +145,7 @@ fn composite_bilevel_one_mask_aa_is_noop_at_downscale() {
     let opts_off = RenderOptions::default();
     let ctx_off = synth_ctx(&opts_off, 4, 1, None, Some(&mask), &lut, 1, 1);
     let mut row_off = vec![0u8; 4];
-    composite_rows_bilevel_one(&ctx_off, 0, fx_step, fy_step, &mut row_off);
+    composite_rows_bilevel_one(&ctx_off, 0, fx_step, fy_step, &mut row_off, None);
 
     let opts_on = RenderOptions {
         mask_aa: true,
@@ -139,7 +153,7 @@ fn composite_bilevel_one_mask_aa_is_noop_at_downscale() {
     };
     let ctx_on = synth_ctx(&opts_on, 4, 1, None, Some(&mask), &lut, 1, 1);
     let mut row_on = vec![0u8; 4];
-    composite_rows_bilevel_one(&ctx_on, 0, fx_step, fy_step, &mut row_on);
+    composite_rows_bilevel_one(&ctx_on, 0, fx_step, fy_step, &mut row_on, None);
 
     assert_eq!(row_off, row_on, "mask_aa must not affect downscale");
 }
