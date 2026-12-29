@@ -66,6 +66,15 @@ impl CoordContexts {
             svoff: NumContext::new(),
         }
     }
+
+    /// Reset the numeric contexts (record 9). `offset_type` is a plain bit
+    /// context, and record 9 leaves those as they are.
+    pub(super) fn reset_nums(&mut self) {
+        self.hoff.reset();
+        self.voff.reset();
+        self.shoff.reset();
+        self.svoff.reset();
+    }
 }
 
 /// Running layout state for symbol positioning within a JB2 image.

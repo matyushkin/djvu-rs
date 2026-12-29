@@ -28,6 +28,16 @@ impl NumContext {
         }
     }
 
+    /// Return to the state of [`NumContext::new`], keeping the allocations.
+    pub(super) fn reset(&mut self) {
+        self.ctx.truncate(2);
+        self.left.truncate(2);
+        self.right.truncate(2);
+        self.ctx.fill(0);
+        self.left.fill(0);
+        self.right.fill(0);
+    }
+
     pub(crate) fn root(&self) -> usize {
         1
     }
