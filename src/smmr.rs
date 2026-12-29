@@ -514,7 +514,9 @@ fn decode_row_pixels(
         };
 
         let a1 = ((b1 as i64) + i64::from(v_offset)).clamp(0, ncols as i64);
-        if a1 <= a0 {
+        // A transition left of `a0` is damage. One exactly on `a0` is an empty
+        // run: no encoder needs it, but DjVuLibre and libtiff accept it.
+        if a1 < a0 {
             return Err(SmmrError::BadCode);
         }
         let a1_usize = a1 as usize;
@@ -1629,5 +1631,22 @@ mod tests {
             0x0a, 0xf0,
         ];
         assert!(matches!(decode_smmr(payload), Err(SmmrError::BadCode)));
+    }
+
+    /// A vertical code that lands exactly on `a0` codes an empty run.
+    /// DjVuLibre decodes this chunk to the same two rows.
+    #[test]
+    fn smmr_vertical_mode_accepts_an_empty_run() {
+        let payload: &[u8] = &[
+            0x4d, 0x4d, 0x52, 0x00, 0x00, 0x08, 0x00, 0x02, 0x23, 0xaa, 0x0b, 0x80, 0x08, 0x00,
+            0x80,
+        ];
+        let bm = decode_smmr(payload).expect("an empty run is not an error");
+        assert_eq!((bm.width, bm.height), (8, 2));
+        for y in 0..2 {
+            for x in 0..8 {
+                assert_eq!(bm.get(x, y), x == 1, "({x}, {y})");
+            }
+        }
     }
 }
