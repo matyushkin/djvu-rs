@@ -18132,7 +18132,28 @@ discarded: its rounds disagreed by up to 500 %.
 Output: 1 000 renders of 54 files (10 widths, first 3 pages, whole pixmap and
 row streaming) are byte-identical with and without the hoist.
 
+**First render of a page (added 2026-12-29).** The table above holds warm
+renders: the layers are already decoded. The Benchmark job of PR #1079 found a
+slower cold render, which this entry had not measured. `render_colorbook_cold`
+(parse, decode and render at 150 DPI), same machine, 5 alternating rounds, best
+round:
+
+| Code | ms | Against base |
+|---|---|---|
+| `75e7b05` (base) | 11.54 | |
+| `66254e2` (geometry and sample centres) | 12.14 | +5.2 % |
+| `8b33754` (background subsample) | 18.59 | +61.0 % |
+| `244a708` (hoist) | 17.48 | +51.4 % |
+
+CI, AMD EPYC 7763, best of 3 rounds on one runner: 17.77 → 32.02 ms, +80.2 %.
+The hoist does not cause it. colorbook stores its background at a third of the
+page. The old code read only the first BG44 chunk at a quarter of that size and
+enlarged it 4.5 times. The fixed code decodes all chunks at the stored size.
+The extra time buys the lost detail; a page whose background is stored at full
+size keeps its old subsample.
+
 **Decision.** Kept.
 
-**Reason.** It removes the cost of the geometry fix and leaves downscaled
-renders faster than before it. Not measured: x86-64, and a quiet machine.
+**Reason.** It removes the cost of the geometry fix and leaves warm downscaled
+renders faster than before it. The same warm benches on CI (x86-64) improve by
+10.6 to 40.9 %. Not measured: a quiet machine.
