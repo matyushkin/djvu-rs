@@ -1,8 +1,9 @@
 //! TH44 thumbnail generation for multi-page DjVu bundles.
 //!
-//! Encodes a page image (color [`Pixmap`] or bilevel [`Bitmap`]) as a small
-//! IW44-encoded grayscale or color thumbnail, returning the raw TH44 chunk
-//! payloads (one `Vec<u8>` per IW44 sub-chunk).
+//! Encodes a page image (color [`Pixmap`](crate::Pixmap) or bilevel
+//! [`Bitmap`](crate::Bitmap)) as a small IW44-encoded grayscale or color
+//! thumbnail, returning the raw TH44 chunk payloads (one `Vec<u8>` per IW44
+//! sub-chunk).
 //!
 //! # Placement convention
 //!
