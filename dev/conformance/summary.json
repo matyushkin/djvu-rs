@@ -37,7 +37,7 @@
     "resolved_failures": [],
     "status_changed": false
   },
-  "commit": "75e7b0552565c7427d410570593f9530d1fd4c95",
+  "commit": "e73a383a8f090256c49bc76c2162f33f238f433e",
   "corpus_digest": "baed323711cbb4cee23036b0249feb5c6508ce644485e0b5c9bfba27b9d8030a",
   "diff_fuzz_registry": {
     "categories": {
@@ -6348,9 +6348,9 @@
     }
   ],
   "status": "pass",
-  "timestamp": "2026-12-28T12:39:25+00:00",
+  "timestamp": "2026-12-29T12:36:56+00:00",
   "tools": {
-    "djvu_rs": "75e7b0552565c7427d410570593f9530d1fd4c95",
+    "djvu_rs": "e73a383a8f090256c49bc76c2162f33f238f433e",
     "djvulibre": "DDJVU --- DjVuLibre-3.5.28 (Ubuntu 3.5.28-2ubuntu0.24.04.3)"
   },
   "writer_conformance": {
