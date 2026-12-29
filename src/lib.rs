@@ -60,6 +60,10 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(unsafe_code)]
+// Rust 1.101 resolves the links of a module's `//!` docs in the module itself,
+// older versions in the parent. A link that names its full path works in both,
+// but one of the two always calls that path redundant.
+#![allow(rustdoc::redundant_explicit_links)]
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 

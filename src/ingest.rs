@@ -1,8 +1,8 @@
 //! Encoder input normalization policy (#694).
 //!
-//! Ingest converts archival image files into the internal RGBA [`Pixmap`] used
-//! by segmentation and encoding. See `docs/encoder-ingestion.md` in the repo
-//! root for the supported input matrix.
+//! Ingest converts archival image files into the internal RGBA
+//! [`Pixmap`](crate::Pixmap) used by segmentation and encoding. See
+//! `docs/encoder-ingestion.md` in the repo root for the supported input matrix.
 
 /// How semi-transparent pixels are handled when an ingest path must produce
 /// opaque RGBA (CLI: `djvu encode --background <COLOR>`).
