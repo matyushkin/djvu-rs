@@ -1117,20 +1117,20 @@ pub(super) const BAND_MIN_KEEP_BLOCKS: usize = 4 * BAND_HALO_BLOCKS;
 /// that; under [`BAND_MIN_PLANE_BYTES`] the whole-plane path runs exactly as
 /// it did before.
 ///
+/// `plane_bytes_per_px` is what the reconstructed planes hold per pixel (see
+/// `Iw44Image::plane_bytes_per_px`).
+///
 /// `out_bytes_per_px` is what the caller keeps per kept pixel beside the
 /// planes: 0 when the RGB goes into a picture that exists anyway, 4 when the
 /// caller holds one band of RGB rows and nothing else (#811). Those bytes come
 /// out of the same budget, so such a band keeps fewer block rows.
 pub(super) fn band_keep_blocks(
     y_dec: &PlaneDecoder,
-    chroma_half: bool,
+    plane_bytes_per_px: usize,
     out_bytes_per_px: usize,
 ) -> Option<usize> {
     let stride = y_dec.width.div_ceil(32) * 32;
-    // Bytes the three planes hold per luma row. Luma is two bytes a pixel; the
-    // two chroma planes add two more each, or one more together when chroma is
-    // stored at half resolution in both directions.
-    let per_row = if chroma_half { stride * 3 } else { stride * 6 };
+    let per_row = stride * plane_bytes_per_px;
     let block_rows = y_dec.height.div_ceil(32);
     if per_row.saturating_mul(block_rows * 32) <= BAND_MIN_PLANE_BYTES {
         return None;

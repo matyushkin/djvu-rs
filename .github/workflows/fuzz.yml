@@ -44,7 +44,7 @@ jobs:
         # Seconds for one run, corpus replay included. libFuzzer executes the
         # whole cached corpus before it mutates anything, so the budget must
         # exceed the replay. Default 60 s. The IW44 corpus replays in about
-        # 55-105 s even when minimised: a few inputs near the 64 MP cap carry
+        # 55-105 s even when minimised: a few inputs near the size cap carry
         # most of the time (FUZZ_CORPUS_REPLAY_BUDGET in PERF_EXPERIMENTS.md).
         # fuzz_full renders the pages of each input since #1029, within a
         # pixel budget. Its minimised corpus (492 inputs) replays in 98 s
@@ -101,9 +101,10 @@ jobs:
 
       # `-timeout` is per input. It must clear the slowest input the decoder
       # caps allow, under ASan + SanCov on this runner. That is about 16x the
-      # native time, on a runner about 3x slower than an Apple M1: the IW44
-      # worst case under the 64 MP cap is 0.8 s native, 11.5 s on the M1 and
-      # an estimated 35 s here. With 10 s, two cap-bounded inputs in the
+      # native time, on a runner about 3x slower than an Apple M1. The IW44
+      # worst case for a tiny input is a colour image at the 144 MP cap: 1.4 s
+      # native, 21 s on the M1, about 63 s here (LARGE_LAYER_LIMITS in
+      # PERF_EXPERIMENTS.md). With 10 s, two cap-bounded inputs in the
       # cached corpus (0.26 s and 0.28 s native) failed 5 of 8 runs on
       # 2026-11-10 (FUZZ_CI_SEED_TIMEOUT in PERF_EXPERIMENTS.md).
       # Drop inputs that add no coverage. Without this the corpus only grows,
@@ -116,12 +117,12 @@ jobs:
           dir="fuzz/corpus/${{ matrix.target }}"
           if [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
             echo "before: $(ls "$dir" | wc -l) files"
-            cargo +nightly fuzz cmin ${{ matrix.target }} -- -timeout=60
+            cargo +nightly fuzz cmin ${{ matrix.target }} -- -timeout=120
             echo "after: $(ls "$dir" | wc -l) files"
           fi
 
       - name: Run ${{ matrix.target }} for ${{ matrix.seconds || 60 }} s
-        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=${{ matrix.seconds || 60 }} -timeout=60
+        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=${{ matrix.seconds || 60 }} -timeout=120
 
       # Save updated corpus (unique key ensures this run's findings are always stored)
       - name: Save fuzz corpus

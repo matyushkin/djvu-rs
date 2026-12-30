@@ -18157,3 +18157,57 @@ size keeps its old subsample.
 **Reason.** It removes the cost of the geometry fix and leaves warm downscaled
 renders faster than before it. The same warm benches on CI (x86-64) improve by
 10.6 to 40.9 %. Not measured: a quiet machine.
+
+### LARGE_LAYER_LIMITS — size limits of page layers above 64 MP (2026-12-30)
+
+**Issue.** Every codec refused a layer over 64 MP (67 108 864 pixels). A large
+scan did not open: an A0 sheet at 300 dpi has 139.5 million pixels. An
+oversized IW44 background was reported as "stream contains invalid data". With
+the limit lifted, a gray layer over 64 MP rendered as a white page without an
+error, because only colour layers were read in bands. The JB2 encoder wrote
+pages over 64 MP that the decoder refused.
+
+**Approach.** One limit per kind of layer, set by its worst decode cost: IW44
+colour 144 MP, IW44 gray 192 MP, JB2 page 256 MP (as G4), JB2 with blit indices
+144 MP. Gray IW44 layers are read in bands too. The JB2 work budget of a page
+is 64 M units or one unit per page pixel, whichever is more.
+`Pixmap::MAX_PIXELS` stays 64 MP.
+
+**Numbers, worst inputs.** Apple M1 Max, one thread, CPU time and peak memory of
+one IW44 decode without conversion. "Tiny" is a chunk of 11 to 33 bytes, the
+other payloads are random data.
+
+| Image | Tiny | 100 KB | 3 MB | 30 MB |
+|---|---|---|---|---|
+| colour 67 M pixels (old limit) | 0.61 s / 12 MB | 0.62 / 13 | 2.72 / 151 | 7.43 / 493 |
+| colour 134 M pixels | 1.21 s / 23 MB | 1.23 / 23 | 3.32 / 122 | 8.64 / 430 |
+| gray 67 M pixels | 0.21 s / 5 MB | 0.37 / 21 | 1.22 / 59 | 2.49 / 256 |
+| gray 192 M pixels | 0.60 s / 11 MB | 0.62 / 18 | 3.74 / 432 | 6.46 / 366 |
+
+A blank JB2 page of direct tiles, best of 3: 8192 x 8192 (327 bytes) 0.19 s,
+12288 x 12288 (664 bytes) 0.42 s, 16384 x 16384 (1 128 bytes) 0.73 s. With blit
+indices, 12288 x 12288: 0.47 s.
+
+**Numbers, real pages.** A scan tiled to size, encoded with `c44` and `cjb2`,
+rendered to PNG at its own resolution. All 12 files are pixel-identical to
+`ddjvu`. The old code refused every file over 64 MP.
+
+| Page | Colour | Gray | Bilevel |
+|---|---|---|---|
+| 62 M pixels | 6.2 s / 586 MB | 3.8 s / 633 MB | 0.5 s / 251 MB |
+| 100 M pixels | 9.7 s / 709 MB | 5.7 s / 614 MB | not timed |
+| 134 M pixels | 13.3 s / 955 MB | 7.7 s / 811 MB | 1.0 s / 536 MB |
+| 191 M pixels | refused | 11.2 s / 1 018 MB | 1.5 s / 768 MB |
+
+Two pages of our own encoder, 80 and 250 M pixels, decode to their source
+images; the old decoder refused both.
+
+**Decision.** Kept.
+
+**Reason.** Large sheets open, and a tiny hostile input costs about twice the
+old worst case: 1.4 s native for a colour image at its limit (scaled from the
+table). In the fuzz binary the same input takes 21 s and 66 MB on the M1, so
+about 63 s on a CI runner that is 3 times slower; the fuzz `-timeout` goes from
+60 to 120 s. Not measured: the run on CI itself, and the memory of a hostile
+IW44 stream above 30 MB. The machine was under load, so the table
+holds CPU time.

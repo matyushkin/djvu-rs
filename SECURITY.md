@@ -75,10 +75,11 @@ bearing bounds:
 |------|-------|----------|
 | JB2 symbol pixels (per symbol) | 16 MP | `MAX_SYMBOL_PIXELS` |
 | JB2 symbol pixels (per stream) | 256 MP | `MAX_TOTAL_SYMBOL_PIXELS` |
-| JB2 page symbol work / blit pixels | 64 M work units (a refinement pixel costs 4, a direct pixel 1) / 256 MP | `MAX_PAGE_SYMBOL_WORK` / `MAX_TOTAL_BLIT_PIXELS` |
+| JB2 page symbol work / blit pixels | 64 M work units, or one per page pixel if that is more (a refinement pixel costs 4, a direct pixel 1) / 256 MP | `MAX_PAGE_SYMBOL_WORK` / `MAX_TOTAL_BLIT_PIXELS` |
 | JB2 record count, dictionary | 65 536 | `MAX_RECORDS` |
 | JB2 record count, page | 65 536 + one per 4 page pixels, at most 1 048 576; a comment octet counts as one record | `page_record_budget` |
-| IW44 declared image | 64 MP | checked in `decode_chunk` |
+| JB2 declared page: `decode` / `decode_indexed` | 256 MP / 144 MP | `MAX_PAGE_PIXELS` / `MAX_INDEXED_PAGE_PIXELS` |
+| IW44 declared image: colour / gray | 144 MP / 192 MP | `Iw44Image::MAX_COLOR_PIXELS` / `Iw44Image::MAX_GRAY_PIXELS` |
 | BZZ block / total output | 4 MiB / 256 MiB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
 | IFF / FORM nesting depth | 64 | `MAX_IFF_DEPTH` |
 | NAVM bookmark depth | 256 | `MAX_NAVM_DEPTH` |

@@ -58,6 +58,20 @@ impl Default for Iw44Image {
 }
 
 impl Iw44Image {
+    /// The most pixels a colour image may declare (144 megapixels).
+    ///
+    /// [`decode_chunk`](Self::decode_chunk) refuses a larger one with
+    /// [`Iw44Error::ImageTooLarge`]. An A0 sheet at 300 dpi has 139.5 million
+    /// pixels. An image over [`Pixmap::MAX_PIXELS`] does not fit one pixmap:
+    /// read it with [`rgb_rows`](Self::rgb_rows) or at a reduced size.
+    pub const MAX_COLOR_PIXELS: u64 = 144 * 1024 * 1024;
+
+    /// The most pixels a gray image may declare (192 megapixels).
+    ///
+    /// Like [`MAX_COLOR_PIXELS`](Self::MAX_COLOR_PIXELS), but a gray image
+    /// has one coefficient plane instead of three.
+    pub const MAX_GRAY_PIXELS: u64 = 192 * 1024 * 1024;
+
     /// Heap bytes held by this image's decoded coefficient planes.
     ///
     /// A cache-budget accounting helper: an `Iw44Image` keeps one
@@ -192,16 +206,16 @@ impl Iw44Image {
                 return Err(Iw44Error::ZeroDimension);
             }
             // Prevent OOM / slow decode on malformed input.
-            // 64 MP allows real scanned documents (e.g. 6780×9148 ≈ 62 MP at 600 dpi)
-            // while bounding worst-case decode cost. Measured at the cap
-            // boundary (2026-08 fuzz slow-unit: color 1023×65535 ≈ 67.0 MP at
-            // 99.9% of the cap, 241 slices in a 13-byte chunk): ~0.8 s and
-            // ~400 MB peak (3 planes of 32×32 coefficient blocks) in a native
-            // release build. The same input needs ~11.5 s under ASan+SanCov
-            // fuzz instrumentation; that overhead is fuzz-only, not a codec
-            // gap. See PERF_EXPERIMENTS.md (near-cap slow-unit triage).
+            // The work grows with the coefficients, so a gray image, which
+            // has one plane and not three, may be larger. See
+            // PERF_EXPERIMENTS.md (LARGE_LAYER_LIMITS) for the worst cases.
+            let max_pixels = if is_grayscale {
+                Self::MAX_GRAY_PIXELS
+            } else {
+                Self::MAX_COLOR_PIXELS
+            };
             let pixels = w as u64 * h as u64;
-            if pixels > 64 * 1024 * 1024 {
+            if pixels > max_pixels {
                 return Err(Iw44Error::ImageTooLarge);
             }
 
@@ -265,7 +279,7 @@ impl Iw44Image {
             // decode legitimate wavelet refinement from the buffered bits and
             // arithmetic registers; skipping them truncates high-frequency
             // detail and produces chroma artifacts. The slice loop is already
-            // bounded by `slices` (a u8, ≤255 per chunk) plus the 64 MP image
+            // bounded by `slices` (a u8, ≤255 per chunk) plus the image size
             // cap, so no early-exit is needed to bound decode time.
             // See PERF_EXPERIMENTS.md (#182 and the slice-loop follow-up).
         }
@@ -319,7 +333,7 @@ impl Iw44Image {
                 // full-resolution `i16` planes cost 6 bytes per pixel — more
                 // than the 4-byte output they feed — and are dropped the moment
                 // the RGB is written. See `band_keep_blocks`.
-                if let Some(keep) = band_keep_blocks(y_dec, self.chroma_half, 0) {
+                if let Some(keep) = band_keep_blocks(y_dec, self.plane_bytes_per_px(), 0) {
                     self.rgb_sub1_banded(y_dec, cb_dec, cr_dec, keep, pw, ph, &mut pm);
                     return Ok(pm);
                 }
@@ -342,9 +356,11 @@ impl Iw44Image {
                 return Ok(pm);
             }
 
+            // Before the planes: an output over the pixmap limit must not cost
+            // a reconstruction first.
+            let mut pm = Pixmap::try_new(w, h, 0, 0, 0, 255)?;
             let (y_plane, cb_plane, cr_plane) =
                 reconstruct_planes(y_dec, cb_dec, cr_dec, sub, chroma_sub);
-            let mut pm = Pixmap::try_new(w, h, 0, 0, 0, 255)?;
 
             // Compact path: sub ≥ 2 with power-of-two subsample.
             //
@@ -396,9 +412,9 @@ impl Iw44Image {
             // Grayscale: only the Y plane is needed.
             // For sub≥2 the plane is compact (at output resolution); for sub=1 it
             // is full-resolution.  Use compact-aware indexing.
+            let mut pm = Pixmap::try_new(w, h, 0, 0, 0, 255)?;
             let y_plane = y_dec.reconstruct(sub);
             let is_compact = (2..=8).contains(&sub) && sub.is_power_of_two();
-            let mut pm = Pixmap::try_new(w, h, 0, 0, 0, 255)?;
             for row in 0..h {
                 let out_row = h - 1 - row;
                 for col in 0..w {
@@ -536,23 +552,69 @@ impl Iw44Image {
         );
     }
 
+    /// [`rgb_sub1_band`](Self::rgb_sub1_band) for a gray picture, which has
+    /// only the luma plane. The pixels are those of
+    /// [`to_rgb`](Self::to_rgb).
+    fn gray_sub1_band(
+        &self,
+        y_dec: &PlaneDecoder,
+        r0: usize,
+        r1: usize,
+        cols: core::ops::Range<usize>,
+        out: &mut [u8],
+    ) {
+        let (pw, ph) = (self.width as usize, self.height as usize);
+        let lo = (r0 / 32).saturating_sub(BAND_HALO_BLOCKS);
+        let hi = (r1.div_ceil(32) + BAND_HALO_BLOCKS).min(ph.div_ceil(32));
+        let col_lo = (cols.start / 32).saturating_sub(BAND_HALO_BLOCKS);
+        let col_hi = (cols.end.div_ceil(32) + BAND_HALO_BLOCKS).min(pw.div_ceil(32));
+        let y = y_dec.reconstruct_window((lo, hi), (col_lo, col_hi), 1);
+        // DjVu rows are bottom-to-top, output rows top-to-bottom.
+        for (i, out_row) in out.chunks_exact_mut(pw * 4).enumerate() {
+            let row = r1 - 1 - i;
+            let y_off = (row - lo * 32) * y.stride;
+            let src = &y.data[y_off + cols.start - col_lo * 32..][..cols.len()];
+            let (dst, _) = out_row[cols.start * 4..cols.end * 4].as_chunks_mut::<4>();
+            for (px, &val) in dst.iter_mut().zip(src) {
+                let gray = (127 - normalize(val)) as u8;
+                *px = [gray, gray, gray, 255];
+            }
+        }
+    }
+
     /// How many rows a caller that composites straight from bands of
     /// [`rgb_rows`](Self::rgb_rows) should take at a time, or `None` when the
     /// picture is small enough to convert whole with [`to_rgb`](Self::to_rgb).
     ///
-    /// `Some` only for a colour picture whose full-resolution planes are large
-    /// enough that `to_rgb` itself reconstructs them in bands. Such a caller
-    /// never holds the whole RGB picture, so its band pays for its own RGB
-    /// rows out of the same budget and keeps fewer rows than `to_rgb` does.
+    /// `Some` only for a picture whose full-resolution planes are large, and
+    /// always for one that does not fit one [`Pixmap`]
+    /// ([`Pixmap::MAX_PIXELS`]), where `to_rgb` fails. Such a caller never
+    /// holds the whole RGB picture, so its band pays for its own RGB rows out
+    /// of the same budget and keeps fewer rows than `to_rgb` does.
     pub fn rgb_band_rows(&self) -> Option<u32> {
-        if !self.is_color {
-            return None;
-        }
         let y_dec = self.y.as_ref()?;
-        band_keep_blocks(y_dec, self.chroma_half, 4).map(|keep| (keep * 32) as u32)
+        let keep = band_keep_blocks(y_dec, self.plane_bytes_per_px(), 4).or_else(|| {
+            // A wide, low picture: bands save little memory there, but the
+            // whole picture is no option. `width <= 65535`, so a band of the
+            // smallest size always fits one pixmap.
+            let pixels = self.width as u64 * self.height as u64;
+            (pixels > Pixmap::MAX_PIXELS as u64).then_some(BAND_MIN_KEEP_BLOCKS)
+        })?;
+        Some((keep as u32 * 32).min(self.height))
     }
 
-    /// Rows `rows` of the full-resolution colour picture, top to bottom, as a
+    /// Bytes the reconstructed full-resolution planes hold per pixel. Luma is
+    /// two bytes; the two chroma planes add two more each, or one more
+    /// together when chroma is stored at half resolution in both directions.
+    fn plane_bytes_per_px(&self) -> usize {
+        match (self.is_color, self.chroma_half) {
+            (false, _) => 2,
+            (true, true) => 3,
+            (true, false) => 6,
+        }
+    }
+
+    /// Rows `rows` of the full-resolution picture, top to bottom, as a
     /// pixmap of `self.width` by `rows.len()`.
     ///
     /// Byte-identical to the same rows of [`to_rgb`](Self::to_rgb), but only
@@ -564,14 +626,13 @@ impl Iw44Image {
     ///
     /// # Errors
     ///
-    /// [`Iw44Error::MissingCodec`] when the picture is not colour or has no
-    /// planes yet; [`Iw44Error::Invalid`] when `rows` is not within the
-    /// picture's height.
+    /// [`Iw44Error::MissingCodec`] when the picture has no planes yet;
+    /// [`Iw44Error::Invalid`] when `rows` is not within the picture's height.
     pub fn rgb_rows(&self, rows: core::ops::Range<u32>) -> Result<Pixmap, Iw44Error> {
         self.rgb_window(rows, 0..self.width)
     }
 
-    /// Rows `rows` of the full-resolution colour picture, like
+    /// Rows `rows` of the full-resolution picture, like
     /// [`rgb_rows`](Self::rgb_rows), but with only columns `cols` decoded.
     ///
     /// The pixmap is still `self.width` wide, so a pixel keeps its column.
@@ -591,12 +652,7 @@ impl Iw44Image {
         rows: core::ops::Range<u32>,
         cols: core::ops::Range<u32>,
     ) -> Result<Pixmap, Iw44Error> {
-        if !self.is_color {
-            return Err(Iw44Error::MissingCodec);
-        }
         let y_dec = self.y.as_ref().ok_or(Iw44Error::MissingCodec)?;
-        let cb_dec = self.cb.as_ref().ok_or(Iw44Error::MissingCodec)?;
-        let cr_dec = self.cr.as_ref().ok_or(Iw44Error::MissingCodec)?;
         let (pw, ph) = (self.width as usize, self.height as usize);
         let (o0, o1) = (rows.start as usize, rows.end as usize);
         let (x0, x1) = (cols.start as usize, cols.end as usize);
@@ -609,6 +665,12 @@ impl Iw44Image {
         }
         // Output row `o` is image row `ph - 1 - o`, so output rows `o0..o1`
         // are image rows `ph - o1..ph - o0`.
+        if !self.is_color {
+            self.gray_sub1_band(y_dec, ph - o1, ph - o0, x0..x1, &mut pm.data);
+            return Ok(pm);
+        }
+        let cb_dec = self.cb.as_ref().ok_or(Iw44Error::MissingCodec)?;
+        let cr_dec = self.cr.as_ref().ok_or(Iw44Error::MissingCodec)?;
         self.rgb_sub1_band(
             y_dec,
             cb_dec,

@@ -119,6 +119,29 @@ pub(super) fn iw44_reduction_is_legal(
     (1..=12u32).any(|red| page_w.div_ceil(red) == plane_w && page_h.div_ceil(red) == plane_h)
 }
 
+/// Why the layer cache holds no BG44 image for a page that has BG44 chunks.
+///
+/// The cache keeps no error, so this decodes the first chunk again: it is the
+/// one that declares the size. A failure of a later chunk is `Invalid`.
+fn bg44_error(page: &DjVuPage) -> RenderError {
+    let first = page
+        .bg44_chunks()
+        .first()
+        .map(|chunk| Iw44Image::new().decode_chunk(chunk));
+    match first {
+        Some(Err(e)) => RenderError::Iw44(e),
+        _ => RenderError::Iw44(crate::Iw44Error::Invalid),
+    }
+}
+
+/// A whole RGB conversion from the layer cache. The caller holds the wavelet
+/// image, so a missing pixmap is a failed conversion and not a page without
+/// a background, and must not become a blank page.
+fn converted(rgb: Option<Arc<Pixmap>>) -> Result<Background, RenderError> {
+    rgb.map(Background::Whole)
+        .ok_or(RenderError::Iw44(crate::Iw44Error::ImageTooLarge))
+}
+
 /// Decode background from BG44 chunks up to `max_chunks`.
 ///
 /// `subsample` controls IW44 decode resolution: 1 = full, 2 = half, 4 = quarter.
@@ -146,9 +169,7 @@ pub(super) fn decode_background_chunks(
             if subsample == 1 {
                 // Strict-mode error propagation: if BG44 failed to decode,
                 // decoded_bg44() returns None; treat that as a hard error.
-                let img = page
-                    .decoded_bg44()
-                    .ok_or(RenderError::Iw44(crate::Iw44Error::Invalid))?;
+                let img = page.decoded_bg44().ok_or_else(|| bg44_error(page))?;
                 // #811: a very large page is composited from bands of the
                 // wavelet image; its whole RGB pixmap is never built (and
                 // `bg_rgb_s1` never caches one).
@@ -158,7 +179,7 @@ pub(super) fn decode_background_chunks(
                         band_rows,
                     });
                 }
-                return Ok(Background::from(page.decoded_bg_rgb_s1()));
+                return converted(page.decoded_bg_rgb_s1());
             }
             if subsample == 2 {
                 // C5_COMPRESS: `PageLayers::downgrade` can clear `bg44` while
@@ -174,10 +195,8 @@ pub(super) fn decode_background_chunks(
                 // Same memoization as sub=1 for the common 150-from-300-DPI render.
                 // Strict-mode error propagation: if BG44 failed to decode,
                 // decoded_bg44() returns None; treat that as a hard error.
-                let _ = page
-                    .decoded_bg44()
-                    .ok_or(RenderError::Iw44(crate::Iw44Error::Invalid))?;
-                return Ok(Background::from(page.decoded_bg_rgb_s2()));
+                let _ = page.decoded_bg44().ok_or_else(|| bg44_error(page))?;
+                return converted(page.decoded_bg_rgb_s2());
             }
             if subsample == 4 {
                 // C5_COMPRESS: mirrors the subsample==2 short-circuit above for
@@ -190,8 +209,8 @@ pub(super) fn decode_background_chunks(
                 // renders skip the IDWT + YCbCr->RGB conversion.
                 let _ = page
                     .decoded_bg44_partial()
-                    .ok_or(RenderError::Iw44(crate::Iw44Error::Invalid))?;
-                return Ok(Background::from(page.decoded_bg_rgb_s4()));
+                    .ok_or_else(|| bg44_error(page))?;
+                return converted(page.decoded_bg_rgb_s4());
             }
             // subsample > 4 (subsample == 4 returned above). THUMB_PARTIAL_MEMO:
             // reuse an already-cached partial image, but do not *populate* the
@@ -222,7 +241,7 @@ pub(super) fn decode_background_chunks(
             } else {
                 page.decoded_bg44()
             };
-            let img = img.ok_or(RenderError::Iw44(crate::Iw44Error::Invalid))?;
+            let img = img.ok_or_else(|| bg44_error(page))?;
             let rgb = Arc::new(img.to_rgb_subsample(subsample)?);
             #[cfg(feature = "std")]
             if subsample > 4 {

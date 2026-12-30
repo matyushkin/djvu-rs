@@ -61,7 +61,8 @@ fn banded_background_composites_like_the_whole_one() {
     // BG44 + JB2 mask, plane at page/3. history: plane at page/3 with a
     // ragged edge. carte: a wide page with a page/3 plane. The large pages
     // are composited as regions — the mapping is what matters, not the
-    // area. (All four have colour backgrounds; banding is colour-only.)
+    // area. (All four have colour backgrounds; gray bands are checked in
+    // `gray_layer_over_the_pixmap_limit_renders` and in `djvu-iw44`.)
     let subjects = [
         ("chicken.djvu", true),
         ("colorbook.djvu", false),
@@ -195,6 +196,90 @@ fn banded_tiles_match_a_full_width_strip() {
                 );
             }
         }
+    }
+}
+
+/// An IW44 first chunk of a `w` by `h` picture with a little coefficient data.
+fn iw44_chunk(w: u16, h: u16, gray: bool) -> Vec<u8> {
+    let mut chunk = vec![0x00, 0x05, if gray { 0x81 } else { 0x01 }, 0x02];
+    chunk.extend_from_slice(&w.to_be_bytes());
+    chunk.extend_from_slice(&h.to_be_bytes());
+    chunk.push(0x80);
+    chunk.extend_from_slice(&[0x5A, 0xC3, 0x17, 0x99, 0x3E, 0x71, 0x08, 0xD4]);
+    chunk
+}
+
+/// A single-page file: `FORM:<form>` with `chunks`.
+fn one_page(form: &[u8; 4], chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut body = form.to_vec();
+    for (id, data) in chunks {
+        body.extend_from_slice(*id);
+        body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        body.extend_from_slice(data);
+        if data.len() % 2 == 1 {
+            body.push(0);
+        }
+    }
+    let mut file = b"AT&TFORM".to_vec();
+    file.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    file.extend_from_slice(&body);
+    file
+}
+
+/// A gray layer over `Pixmap::MAX_PIXELS` has no whole RGB picture. A strict
+/// render at the page size used to answer with a white page and no error.
+#[test]
+fn gray_layer_over_the_pixmap_limit_renders() {
+    let (w, h) = (9000u16, 9000u16);
+    let data = one_page(b"BM44", &[(b"BM44", &iw44_chunk(w, h, true))]);
+    let doc = DjVuDocument::parse(&data).unwrap();
+    let page = doc.page(0).unwrap();
+    let opts = RenderOptions {
+        width: u32::from(w),
+        height: u32::from(h),
+        ..Default::default()
+    };
+    let region = RenderRect {
+        x: 40,
+        y: 60,
+        width: 90,
+        height: 70,
+    };
+    let got = render_region(page, region, &opts).expect("a strict render");
+    let img = page.decoded_bg44().unwrap();
+    let band = img.rgb_window(60..130, 40..130).unwrap();
+    let want = crop(&band, RenderRect { y: 0, ..region });
+    assert!(got.data == want, "the region is not the layer's pixels");
+    assert!(
+        want.iter().any(|&v| v != 255),
+        "the fixture must not be white"
+    );
+}
+
+/// A background over the size limit is reported as too large, not as damaged.
+#[test]
+fn oversized_background_is_a_size_error() {
+    let info = [0x03, 0xE8, 0x03, 0xE8, 24, 0, 0x2C, 0x01, 22, 1];
+    let data = one_page(
+        b"DJVU",
+        &[
+            (b"INFO", &info),
+            (b"BG44", &iw44_chunk(65535, 65535, false)),
+        ],
+    );
+    let doc = DjVuDocument::parse(&data).unwrap();
+    let page = doc.page(0).unwrap();
+    for size in [1000, 500, 100] {
+        let opts = RenderOptions {
+            width: size,
+            height: size,
+            ..Default::default()
+        };
+        let err = render_pixmap(page, &opts).expect_err("the layer is refused");
+        assert!(
+            matches!(err, RenderError::Iw44(crate::Iw44Error::ImageTooLarge)),
+            "at {size}: {err:?}"
+        );
     }
 }
 
