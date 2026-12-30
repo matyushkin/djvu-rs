@@ -538,7 +538,7 @@ fn tiled_100x100_roundtrip() {
 }
 
 /// Direct tiles above 16 MP decode: every page pixel costs one unit of the
-/// decoder's 64 M per-page work budget, so pages up to the 64 MP limit fit.
+/// decoder's per-page work budget, which is never below the page size.
 #[test]
 fn tiled_above_16mp_roundtrip() {
     let (w, h) = (5000u32, 4000u32);
@@ -547,6 +547,47 @@ fn tiled_above_16mp_roundtrip() {
     let decoded = roundtrip(&src);
     assert_eq!((decoded.width, decoded.height), (w, h));
     assert_eq!(decoded.data, src.data);
+}
+
+/// A page of direct tiles above 64 MP decodes, whole and with blit indices:
+/// the work budget grows with the page.
+#[test]
+fn tiled_above_64mp_roundtrip() {
+    let mut src = Bitmap::new(9000, 7600);
+    assert!((src.width * src.height) as usize > crate::MAX_PAGE_SYMBOL_WORK);
+    for k in 0..7600 {
+        src.set(k, k, true);
+        src.set(8999 - k, k, true);
+    }
+    let encoded = encode_jb2(&src);
+    let decoded = jb2::decode(&encoded, None).expect("decode failed");
+    assert_eq!((decoded.width, decoded.height), (9000, 7600));
+    assert!(decoded.data == src.data);
+    let (indexed, _) = jb2::decode_indexed(&encoded, None).expect("indexed decode failed");
+    assert!(indexed.data == src.data);
+}
+
+/// A page may declare up to `MAX_PAGE_PIXELS`; `decode_indexed`, which keeps
+/// five bytes a pixel, stops at `MAX_INDEXED_PAGE_PIXELS`.
+#[test]
+fn page_size_limits() {
+    let empty_page = |w, h| encode_jb2_dict(&Bitmap::new(w, h));
+    assert_eq!(16384 * 16384, crate::direct::MAX_PAGE_PIXELS);
+    assert_eq!(12288 * 12288, crate::direct::MAX_INDEXED_PAGE_PIXELS);
+    let fits = empty_page(16384, 16384);
+    let page = jb2::decode(&fits, None).expect("256 MP is within the limit");
+    assert_eq!((page.width, page.height), (16384, 16384));
+    let over = empty_page(16384, 16385);
+    assert_eq!(
+        jb2::decode(&over, None).unwrap_err(),
+        jb2::Jb2Error::ImageTooLarge
+    );
+    assert!(jb2::decode_indexed(&empty_page(12288, 12288), None).is_ok());
+    let over = empty_page(12288, 12289);
+    assert_eq!(
+        jb2::decode_indexed(&over, None).unwrap_err(),
+        jb2::Jb2Error::ImageTooLarge
+    );
 }
 
 /// 4096×4096 = 16 MP forces a 4×4 tile grid (#198 DoD).

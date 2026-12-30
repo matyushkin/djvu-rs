@@ -118,11 +118,7 @@ pub fn encode_jb2_lossless_with_shared(bitmap: &Bitmap, shared_symbols: &[Bitmap
         Some(AlignedRefine::LOSSLESS),
     )
     .0;
-    // Direct tiles cost one work unit per page pixel in the decoder's
-    // per-page budget; a page over it does not decode here.
-    let direct_decodes = (bitmap.width as usize).saturating_mul(bitmap.height as usize)
-        <= crate::MAX_PAGE_SYMBOL_WORK;
-    if direct_decodes && direct.len() < dict.len() {
+    if direct.len() < dict.len() {
         direct
     } else {
         dict

@@ -94,10 +94,8 @@ pub(super) fn decode_image_with_pool(
     };
     let mut dict = JbmDict::new(initial_symbols);
 
-    // Safety cap: ~64M pixels (same guard, but now the backing store is 8× smaller).
-    const MAX_PIXELS: usize = 64 * 1024 * 1024;
     let page_size = (image_width as usize).saturating_mul(image_height as usize);
-    if page_size > MAX_PIXELS {
+    if page_size > MAX_PAGE_PIXELS {
         return Err(Jb2Error::ImageTooLarge);
     }
     // Use a packed 1-bit-per-pixel bitmap as the page buffer instead of a
@@ -131,7 +129,7 @@ pub(super) fn decode_image_with_pool(
     let mut layout = LayoutState::new(image_height);
 
     // Main decode loop — capped to prevent infinite spin when ZP input is exhausted
-    let max_sym_px = MAX_PAGE_SYMBOL_WORK;
+    let max_sym_px = page_symbol_work(page_size);
     let mut record_count = 0usize;
     let max_records = page_record_budget(page_size);
     loop {
@@ -462,9 +460,8 @@ pub(super) fn decode_image_indexed_with_pool(
     };
     let mut dict = JbmDict::new(initial_symbols_idx);
 
-    const MAX_PIXELS: usize = 64 * 1024 * 1024;
     let page_size = (image_width as usize).saturating_mul(image_height as usize);
-    if page_size > MAX_PIXELS {
+    if page_size > MAX_INDEXED_PAGE_PIXELS {
         return Err(Jb2Error::ImageTooLarge);
     }
     let mut page = vec![0u8; page_size];
@@ -473,7 +470,7 @@ pub(super) fn decode_image_indexed_with_pool(
     let mut layout = LayoutState::new(image_height);
     let mut blit_count: i32 = 0;
 
-    let max_sym_px = MAX_PAGE_SYMBOL_WORK;
+    let max_sym_px = page_symbol_work(page_size);
     let mut record_count = 0usize;
     let max_records = page_record_budget(page_size);
     loop {
