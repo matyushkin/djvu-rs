@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798549040723,
+  "lastUpdate": 1798595760802,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -30118,6 +30118,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 38738000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "leo",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "distinct": true,
+          "id": "4804638e10c701efcbd9d5124d97c92dd9be6977",
+          "message": "fix(smmr): keep accepting an empty run in vertical mode\n\nA vertical code that lands exactly on `a0` codes a run of length zero.\nThe slice stays in range, and DjVuLibre and libtiff accept such streams,\nso only a transition left of `a0` is an error.",
+          "timestamp": "2026-12-30T03:35:12+02:00",
+          "tree_id": "abe0d2aa7df9d1176f4e29c9cd4f9ac6e3a35294",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/4804638e10c701efcbd9d5124d97c92dd9be6977"
+        },
+        "date": 1798595758889,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 77000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 4559000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 30998000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 30063000,
             "range": "± 0",
             "unit": "ns/iter"
           }
