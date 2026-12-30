@@ -1070,7 +1070,8 @@ impl Page {
     /// Render the page as RGBA bytes.
     ///
     /// Args:
-    ///     dpi: Target DPI. If not specified, renders at native DPI.
+    ///     dpi: Target DPI. ``None`` (the default) or ``0`` renders at the
+    ///         page's own DPI.
     ///     size: ``(width, height)`` of the full render, in place of ``dpi``
     ///         (the zoom level as a pixel size).
     ///     region: ``(x, y, w, h)`` — render only this rectangle of the full
@@ -1093,7 +1094,8 @@ impl Page {
     ///     Pixmap with width, height, and RGBA data.
     ///
     /// Raises:
-    ///     ValueError: both ``dpi`` and ``size``, or an unknown ``quality``.
+    ///     ValueError: both ``dpi`` and ``size``, a negative or NaN ``dpi``,
+    ///         or an unknown ``quality``.
     ///     DecodeError: a decode error (unless ``permissive``), a step past
     ///         the last chunk, or a coarse render of a page without a
     ///         background.
@@ -1112,6 +1114,13 @@ impl Page {
     ) -> PyResult<Pixmap> {
         if dpi.is_some() && size.is_some() {
             return Err(PyValueError::new_err("pass dpi or size, not both"));
+        }
+        if let Some(dpi) = dpi
+            && (dpi.is_nan() || dpi < 0.0)
+        {
+            return Err(PyValueError::new_err(format!(
+                "dpi must be 0 or more, not {dpi}"
+            )));
         }
         let quality = parse_quality(quality)?;
         let size = size.map(|(w, h)| (Some(w), Some(h)));

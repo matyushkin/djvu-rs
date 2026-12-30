@@ -888,7 +888,8 @@ pub fn render_gray8(page: &DjVuPage, opts: &RenderOptions) -> Result<GrayPixmap,
 /// Render all pages of a document in parallel using rayon.
 ///
 /// Each page is rendered independently with its own [`RenderOptions`] computed
-/// from the given `dpi`.  Results are returned in page order.
+/// from the given `dpi`; `0` is each page's own resolution.  Results are
+/// returned in page order.
 ///
 /// Requires the `parallel` feature flag.
 #[cfg(feature = "parallel")]

@@ -170,7 +170,8 @@ pub struct WasmRenderRequest {
 
 #[wasm_bindgen]
 impl WasmRenderRequest {
-    /// A full-quality render of the whole page at `target_dpi`.
+    /// A full-quality render of the whole page at `target_dpi`. Here and in
+    /// every other method, a `target_dpi` of `0` is the page's own resolution.
     #[wasm_bindgen(constructor)]
     pub fn new(target_dpi: u32) -> WasmRenderRequest {
         WasmRenderRequest {

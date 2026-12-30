@@ -229,7 +229,8 @@ pub unsafe extern "C" fn djvu_page_dpi(
     })
 }
 
-/// Render a page at the given DPI. Returns NULL on error.
+/// Render a page at the given DPI. `0` is the page's own resolution; a
+/// negative or NaN value is an error. Returns NULL on error.
 /// Caller must free with `djvu_pixmap_free`.
 ///
 /// # Safety

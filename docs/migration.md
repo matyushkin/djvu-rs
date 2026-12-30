@@ -302,6 +302,11 @@ The same release changed these sizes for the same pages:
 - The `image` crate decoder `DjVuDecoder` decodes the page after the
   rotation. Its default size and `with_size` are sizes after the rotation.
 
+A target of 0 dpi is the page's own resolution in `Page::size_at_dpi`, in the
+WebAssembly methods, in `djvu_page_render` of the C API and in Python
+`Page.render`. It used to give an image of 1 x 1 pixels. A negative or NaN dpi is
+an error in the C API and in Python.
+
 ### `render_into` refuses options that need the whole page
 
 `render_into`, `render_into_with_limits` and `DjVuPage::render_into` return

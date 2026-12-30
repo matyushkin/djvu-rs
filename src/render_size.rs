@@ -34,10 +34,14 @@ impl RenderSize {
         Self::from_native(page, (w, h))
     }
 
-    /// The page rendered at `target_dpi`. A `0`-DPI page counts as 1 DPI so
-    /// the scale stays finite.
+    /// The page rendered at `target_dpi`; `0` is the page's own resolution,
+    /// as in the exporters. A `0`-DPI page counts as 1 DPI so the scale stays
+    /// finite.
     #[cfg_attr(not(feature = "std"), allow(dead_code))]
     pub fn at_dpi(page: &DjVuPage, target_dpi: f32) -> Self {
+        if target_dpi == 0.0 {
+            return Self::at_scale(page, 1.0);
+        }
         Self::at_scale(page, target_dpi / page.dpi().max(1) as f32)
     }
 
@@ -201,10 +205,13 @@ mod tests {
     }
 
     #[test]
-    fn zero_dpi_page_stays_finite() {
-        let doc = load("boy_jb2.djvu");
-        let page = doc.page(0).unwrap();
-        let size = RenderSize::at_dpi(page, 0.0);
-        assert_eq!(size.native, (1, 1));
+    fn zero_dpi_is_the_page_size() {
+        for name in ["boy_jb2.djvu", "boy_jb2_rotate90.djvu"] {
+            let doc = load(name);
+            let page = doc.page(0).unwrap();
+            let size = RenderSize::at_dpi(page, 0.0);
+            assert_eq!(size, RenderSize::at_scale(page, 1.0), "{name}");
+            assert_eq!(size.display, display_dimensions(page), "{name}");
+        }
     }
 }
