@@ -49,19 +49,36 @@ pub(crate) const MAX_TOTAL_SYMBOL_PIXELS: usize = 256 * 1024 * 1024;
 // unit: on low-entropy input, where ZP decodes from buffered bits without
 // renormalizing, refinement decodes at ≈ 15 ns/px and direct at ≈ 4 ns/px
 // (native). So 16 MP of refinement — the fuzz worst case above — and 64 MP of
-// direct records cost about the same time. The direct allowance lets a page up
-// to the 64 MP page limit be coded as direct tiles: a 62 MP scan otherwise failed
-// with `ImageTooLarge`. Any stream that passed the old 16 MP pixel cap still passes.
+// direct records cost about the same time. The direct allowance lets a 62 MP
+// scan be coded as direct tiles; it otherwise failed with `ImageTooLarge`. Any
+// stream that passed the old 16 MP pixel cap still passes. A page over 64 MP
+// gets one unit per page pixel, see `page_symbol_work`.
 pub(crate) const MAX_PAGE_SYMBOL_WORK: usize = 64 * 1024 * 1024;
 /// Work units per decoded refinement pixel; see [`MAX_PAGE_SYMBOL_WORK`].
 pub(crate) const REFINE_PIXEL_WORK: usize = 4;
 pub(super) const MAX_TOTAL_BLIT_PIXELS: usize = 256 * 1024 * 1024; // 256 MP total blit work — prevents type-7 DoS
 pub(super) const MAX_RECORDS: usize = 65_536; // 64 K records per stream — prevents DoS via record-loop spin on exhausted ZP input
 
+/// Most pixels a page mask may declare: 256 MP, 32 MiB at one bit per pixel.
+/// The G4 mask (`Smmr`) has the same limit.
+pub(super) const MAX_PAGE_PIXELS: usize = 256 * 1024 * 1024;
+
+/// Most pixels a page may declare for [`crate::decode_indexed`]: 144 MP. That
+/// decode holds a byte and an `i32` blit index per page pixel, 720 MiB at the
+/// limit, whatever the size of the input. The limit equals the one of a colour
+/// IW44 layer.
+pub(super) const MAX_INDEXED_PAGE_PIXELS: usize = 144 * 1024 * 1024;
+
+/// Decode-work budget of one page stream: every page pixel can be coded once as
+/// a direct tile, and a page below 64 MP has [`MAX_PAGE_SYMBOL_WORK`].
+pub(super) fn page_symbol_work(page_pixels: usize) -> usize {
+    MAX_PAGE_SYMBOL_WORK.max(page_pixels)
+}
+
 /// Upper bound on [`page_record_budget`], whatever the page size.
 ///
-/// Dense 400 DPI pages reach about 114 K records on 14 MP, so a page at the
-/// 64 MP limit with the same density needs about 520 K.
+/// Dense 400 DPI pages reach about 114 K records on 14 MP, so a 128 MP page
+/// with the same density needs about 1040 K.
 pub(super) const MAX_PAGE_RECORDS: usize = 1024 * 1024;
 
 /// Record budget of one page stream. A comment octet costs one record.

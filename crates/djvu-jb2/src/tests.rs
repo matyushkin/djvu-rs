@@ -214,18 +214,6 @@ fn jb2_error_variants_have_meaningful_messages() {
     assert!(Jb2Error::Truncated.to_string().contains("truncated"));
 }
 
-/// Verify `ImageTooLarge` fires via saturating multiply.
-#[test]
-fn jb2_image_size_overflow_guard() {
-    let w: usize = 65536;
-    let h: usize = 65537;
-    let safe_size = w.saturating_mul(h);
-    assert!(
-        safe_size > 64 * 1024 * 1024,
-        "saturating_mul must exceed MAX_PIXELS"
-    );
-}
-
 // ── Error path tests ───────────────────��────────────────────────────────
 
 #[test]
