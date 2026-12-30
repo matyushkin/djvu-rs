@@ -150,18 +150,62 @@ fn iw44_new_rejects_zero_dimension() {
     ));
 }
 
-/// A declared width×height above the 64 MP decode-cost cap must be
-/// rejected before any pixel buffer is allocated.
+/// First chunk of a `w` by `h` image with one slice of coefficient data.
+fn first_chunk(w: u16, h: u16, gray: bool) -> Vec<u8> {
+    // serial, slices, major version (bit 7 = gray), minor version
+    let mut chunk = vec![0x00, 0x01, if gray { 0x81 } else { 0x01 }, 0x02];
+    chunk.extend_from_slice(&w.to_be_bytes());
+    chunk.extend_from_slice(&h.to_be_bytes());
+    chunk.push(0x80); // chroma at full resolution, no delay
+    chunk.extend_from_slice(&[0x5A, 0xC3, 0x17, 0x99]);
+    chunk
+}
+
+/// A declared size over the limit of its kind is refused before any pixel
+/// buffer is allocated; the limit itself is accepted.
 #[test]
 fn iw44_new_rejects_oversized_image() {
-    let mut img = Iw44Image::new();
-    // serial=0, slices=1, majver=0, minor=2, w=65535, h=65535, delay=0
-    // → 65535×65535 ≈ 4.29 G pixels, far past the 64 MP cap.
-    let header = [0x00u8, 0x01, 0x00, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
-    assert!(matches!(
-        img.decode_chunk(&header),
-        Err(Iw44Error::ImageTooLarge)
-    ));
+    assert_eq!(12288 * 12288, Iw44Image::MAX_COLOR_PIXELS);
+    assert_eq!(16384 * 12288, Iw44Image::MAX_GRAY_PIXELS);
+    let cases = [
+        (12288, 12288, false, true),
+        (12289, 12288, false, false),
+        (12289, 12288, true, true),
+        (16384, 12288, true, true),
+        (16384, 12289, true, false),
+        (65535, 65535, false, false),
+        (65535, 65535, true, false),
+    ];
+    for (w, h, gray, fits) in cases {
+        let result = Iw44Image::new().decode_chunk(&first_chunk(w, h, gray));
+        if fits {
+            assert!(result.is_ok(), "{w}x{h} gray={gray}: {result:?}");
+        } else {
+            assert!(
+                matches!(result, Err(Iw44Error::ImageTooLarge)),
+                "{w}x{h} gray={gray}: {result:?}"
+            );
+        }
+    }
+}
+
+/// A picture that does not fit one pixmap always asks to be read in bands,
+/// also when it is too low for bands to save memory; `to_rgb` is an error.
+#[test]
+fn a_picture_over_the_pixmap_limit_is_banded() {
+    for (w, h) in [(65535, 1100), (65535, 1500), (9000, 9000), (1100, 65535)] {
+        for gray in [false, true] {
+            let mut img = Iw44Image::new();
+            img.decode_chunk(&first_chunk(w, h, gray)).expect("decode");
+            let rows = img.rgb_band_rows().expect("must be banded");
+            assert!(rows > 0 && rows <= u32::from(h), "{w}x{h} gray={gray}");
+            assert!(rows as usize * usize::from(w) <= Pixmap::MAX_PIXELS);
+            // Few columns: a whole band of this width is slow unoptimised.
+            let last = img.rgb_window(u32::from(h) - rows..u32::from(h), 0..32);
+            assert_eq!(last.expect("a band fits").height, rows);
+            assert!(matches!(img.to_rgb(), Err(Iw44Error::ImageTooLarge)));
+        }
+    }
 }
 
 /// Subsequent chunk before first chunk must be rejected.
@@ -374,6 +418,15 @@ fn reconstruct_window_matches_the_whole_plane() {
     }
 }
 
+/// The luma of `img` as a gray picture.
+fn gray_of(img: &Iw44Image) -> Iw44Image {
+    let mut gray = img.clone();
+    gray.is_color = false;
+    gray.cb = None;
+    gray.cr = None;
+    gray
+}
+
 /// End-to-end: the banded colour conversion must produce the same pixels as
 /// the whole-plane one, byte for byte, including the chroma upsample that
 /// reads one row past each band.
@@ -436,45 +489,50 @@ fn rgb_window_matches_the_whole_picture() {
         if !img.is_color {
             continue;
         }
-        let whole = img.to_rgb().expect("to_rgb");
-        let (w, h) = (img.width, img.height);
-        let stride = w as usize * 4;
-        let rows = [0..h, 37..h / 2 + 3, h - 1..h];
-        let cols = [
-            0..w,
-            0..1,
-            w - 1..w,
-            1..2,
-            33..34,
-            31..w / 2 + 7,
-            w / 3 + 1..w - 9,
-            w / 2..w,
-        ];
-        for r in &rows {
-            for c in &cols {
-                let pm = img.rgb_window(r.clone(), c.clone()).expect("rgb_window");
-                assert_eq!((pm.width, pm.height), (w, r.len() as u32));
-                for (i, y) in r.clone().enumerate() {
-                    let want = &whole.data[y as usize * stride..][..stride];
-                    let got = &pm.data[i * stride..][..stride];
-                    for x in 0..w as usize {
-                        let (a, b) = (&want[x * 4..x * 4 + 4], &got[x * 4..x * 4 + 4]);
-                        if c.contains(&(x as u32)) {
-                            assert_eq!(a, b, "{asset}: rows {r:?} cols {c:?}: pixel ({x}, {y})");
-                        } else {
-                            assert!(
-                                a == b || b == [0; 4],
-                                "{asset}: rows {r:?} cols {c:?}: pixel ({x}, {y}) outside"
-                            );
+        for (kind, img) in [("colour", img.clone()), ("gray", gray_of(&img))] {
+            let whole = img.to_rgb().expect("to_rgb");
+            let (w, h) = (img.width, img.height);
+            let stride = w as usize * 4;
+            let rows = [0..h, 37..h / 2 + 3, h - 1..h];
+            let cols = [
+                0..w,
+                0..1,
+                w - 1..w,
+                1..2,
+                33..34,
+                31..w / 2 + 7,
+                w / 3 + 1..w - 9,
+                w / 2..w,
+            ];
+            for r in &rows {
+                for c in &cols {
+                    let pm = img.rgb_window(r.clone(), c.clone()).expect("rgb_window");
+                    assert_eq!((pm.width, pm.height), (w, r.len() as u32));
+                    for (i, y) in r.clone().enumerate() {
+                        let want = &whole.data[y as usize * stride..][..stride];
+                        let got = &pm.data[i * stride..][..stride];
+                        for x in 0..w as usize {
+                            let (a, b) = (&want[x * 4..x * 4 + 4], &got[x * 4..x * 4 + 4]);
+                            if c.contains(&(x as u32)) {
+                                assert_eq!(
+                                    a, b,
+                                    "{asset} {kind}: rows {r:?} cols {c:?}: pixel ({x}, {y})"
+                                );
+                            } else {
+                                assert!(
+                                    a == b || b == [0; 4],
+                                    "{asset} {kind}: rows {r:?} cols {c:?}: pixel ({x}, {y}) outside"
+                                );
+                            }
                         }
                     }
                 }
             }
+            assert!(img.rgb_window(0..1, 0..w + 1).is_err());
+            #[allow(clippy::reversed_empty_ranges)] // the reversed range is the point
+            let reversed = img.rgb_window(0..1, 2..1);
+            assert!(reversed.is_err());
         }
-        assert!(img.rgb_window(0..1, 0..w + 1).is_err());
-        #[allow(clippy::reversed_empty_ranges)] // the reversed range is the point
-        let reversed = img.rgb_window(0..1, 2..1);
-        assert!(reversed.is_err());
     }
 }
 
@@ -498,38 +556,43 @@ fn rgb_rows_match_the_whole_picture() {
         if !img.is_color {
             continue;
         }
-        let whole = img.to_rgb().expect("to_rgb");
-        let (w, h) = (img.width, img.height);
-        let stride = w as usize * 4;
-        assert!(h > 40, "{asset}: fixture must be taller than one test band");
-        assert!(
-            img.rgb_band_rows().is_none(),
-            "{asset}: a small picture must not ask to be banded"
-        );
-
-        let mut ranges = vec![0..h, 0..1, h - 1..h, 37..h - 5, 3..4];
-        let mut o = 0;
-        while o < h {
-            ranges.push(o..(o + 37).min(h));
-            o += 37;
-        }
-        for r in ranges {
-            let band = img.rgb_rows(r.clone()).expect("rgb_rows");
-            assert_eq!((band.width, band.height), (w, r.end - r.start));
-            assert_eq!(
-                band.data,
-                &whole.data[r.start as usize * stride..r.end as usize * stride],
-                "{asset}: rows {r:?} differ from the whole-picture conversion"
+        for (kind, img) in [("colour", img.clone()), ("gray", gray_of(&img))] {
+            let whole = img.to_rgb().expect("to_rgb");
+            let (w, h) = (img.width, img.height);
+            let stride = w as usize * 4;
+            assert!(
+                h > 40,
+                "{asset} {kind}: fixture must be taller than one test band"
             );
-        }
+            assert!(
+                img.rgb_band_rows().is_none(),
+                "{asset} {kind}: a small picture must not ask to be banded"
+            );
 
-        let empty = img.rgb_rows(5..5).expect("an empty range is fine");
-        assert_eq!((empty.width, empty.height), (w, 0));
-        assert!(matches!(img.rgb_rows(0..h + 1), Err(Iw44Error::Invalid)));
-        // A reversed range is the input under test.
-        #[allow(clippy::reversed_empty_ranges)]
-        let reversed = 7..6;
-        assert!(matches!(img.rgb_rows(reversed), Err(Iw44Error::Invalid)));
+            let mut ranges = vec![0..h, 0..1, h - 1..h, 37..h - 5, 3..4];
+            let mut o = 0;
+            while o < h {
+                ranges.push(o..(o + 37).min(h));
+                o += 37;
+            }
+            for r in ranges {
+                let band = img.rgb_rows(r.clone()).expect("rgb_rows");
+                assert_eq!((band.width, band.height), (w, r.end - r.start));
+                assert_eq!(
+                    band.data,
+                    &whole.data[r.start as usize * stride..r.end as usize * stride],
+                    "{asset} {kind}: rows {r:?} differ from the whole-picture conversion"
+                );
+            }
+
+            let empty = img.rgb_rows(5..5).expect("an empty range is fine");
+            assert_eq!((empty.width, empty.height), (w, 0));
+            assert!(matches!(img.rgb_rows(0..h + 1), Err(Iw44Error::Invalid)));
+            // A reversed range is the input under test.
+            #[allow(clippy::reversed_empty_ranges)]
+            let reversed = 7..6;
+            assert!(matches!(img.rgb_rows(reversed), Err(Iw44Error::Invalid)));
+        }
     }
 }
 

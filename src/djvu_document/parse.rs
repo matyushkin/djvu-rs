@@ -272,7 +272,12 @@ pub(super) fn page_info_from_iw44_first_chunk(
         return Err(DocError::Malformed("legacy IW44 zero dimension"));
     }
     let pixels = u64::from(width) * u64::from(height);
-    if pixels > 64 * 1024 * 1024 {
+    let max_pixels = if is_grayscale {
+        crate::iw44::Iw44Image::MAX_GRAY_PIXELS
+    } else {
+        crate::iw44::Iw44Image::MAX_COLOR_PIXELS
+    };
+    if pixels > max_pixels {
         return Err(DocError::Malformed("legacy IW44 image too large"));
     }
     Ok(PageInfo {
