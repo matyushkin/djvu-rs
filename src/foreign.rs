@@ -128,13 +128,19 @@ pub(crate) fn render_opts_for_dpi(page: &DjVuPage, target_dpi: f32) -> RenderOpt
     }
 }
 
-/// Render page `index` at `target_dpi` to an RGBA [`Pixmap`].
+/// Render page `index` at `target_dpi` to an RGBA [`Pixmap`]. `0` is the
+/// page's own resolution; a negative or NaN value is an error.
 pub(crate) fn render_at_dpi(
     doc: &DjVuDocument,
     index: usize,
     target_dpi: f32,
 ) -> Result<Pixmap, ForeignError> {
     let page = page(doc, index)?;
+    if target_dpi.is_nan() || target_dpi < 0.0 {
+        return Err(ForeignError::Decode(format!(
+            "dpi must be 0 or more, not {target_dpi}"
+        )));
+    }
     let opts = render_opts_for_dpi(page, target_dpi);
     djvu_render::render_pixmap(page, &opts).map_err(map_render_err)
 }
@@ -211,6 +217,23 @@ mod tests {
         let render_err = RenderError::BufTooSmall { need: 100, got: 10 };
         let err = map_render_err(render_err);
         assert!(matches!(err, ForeignError::Decode(_)), "{err:?}");
+    }
+
+    #[test]
+    fn render_at_zero_dpi_is_the_page_size() {
+        let doc = open(&chicken_bytes()).unwrap();
+        let pm = render_at_dpi(&doc, 0, 0.0).expect("render must succeed");
+        let size = (page_width(&doc, 0).unwrap(), page_height(&doc, 0).unwrap());
+        assert_eq!((pm.width, pm.height), size);
+    }
+
+    #[test]
+    fn render_at_a_negative_or_nan_dpi_is_an_error() {
+        let doc = open(&chicken_bytes()).unwrap();
+        for dpi in [-1.0, f32::NAN, f32::NEG_INFINITY] {
+            let err = render_at_dpi(&doc, 0, dpi).unwrap_err();
+            assert_eq!(err.code(), 2, "{dpi}: {err}");
+        }
     }
 
     #[test]

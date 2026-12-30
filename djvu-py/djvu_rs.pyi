@@ -283,6 +283,8 @@ class Page:
     ) -> Pixmap:
         """Render the page; native DPI when both `dpi` and `size` are None.
 
+        `dpi=0` is the native DPI too; a negative or NaN `dpi` raises ValueError.
+
         `size` is the full render size, in place of `dpi`. `region` is an
         `(x, y, w, h)` crop of that render, in the displayed (INFO-rotated)
         orientation, served from the tile cache. `quality` is "full" (the

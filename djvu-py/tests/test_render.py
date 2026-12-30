@@ -49,6 +49,21 @@ def test_render_with_target_dpi_scales(boy_path):
     assert half.height == round(native.height / 2)
 
 
+def test_render_zero_dpi_is_the_page_resolution(boy_path):
+    page = djvu.Document.open(str(boy_path)).page(0)
+    native = page.render()
+    zero = page.render(dpi=0)
+    assert (zero.width, zero.height) == (native.width, native.height)
+    assert zero.data() == native.data()
+
+
+@pytest.mark.parametrize('dpi', [-1, float('nan'), float('-inf')])
+def test_render_rejects_a_dpi_below_zero(boy_path, dpi):
+    page = djvu.Document.open(str(boy_path)).page(0)
+    with pytest.raises(ValueError, match='dpi must be 0 or more'):
+        page.render(dpi=dpi)
+
+
 def test_render_upscale(boy_path):
     doc = djvu.Document.open(str(boy_path))
     page = doc.page(0)

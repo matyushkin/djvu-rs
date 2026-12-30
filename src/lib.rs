@@ -933,7 +933,8 @@ impl<'a> Page<'a> {
     /// after the INFO rotation, so a quarter-turned page has its sides swapped.
     ///
     /// Pass the result to [`render_to_size`](Self::render_to_size) to render
-    /// at that DPI. A `0`-DPI page is treated as 1 DPI so the scale stays
+    /// at that DPI. A `target_dpi` of `0` is the page's own resolution, as in
+    /// the exporters. A `0`-DPI page is treated as 1 DPI so the scale stays
     /// finite.
     pub fn size_at_dpi(&self, target_dpi: f32) -> (u32, u32) {
         render_size::RenderSize::at_dpi(self.page, target_dpi).display

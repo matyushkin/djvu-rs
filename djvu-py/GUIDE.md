@@ -14,7 +14,7 @@ import djvu_rs as djvu
 
 page = djvu.Document.open('scan.djvu').page(0)
 
-page.render()                                    # native resolution
+page.render()                                    # native resolution, as dpi=0
 page.render(dpi=150)                             # scaled by DPI
 page.render(size=(1200, 1600))                   # exact output size
 page.render(dpi=150, region=(0, 400, 800, 600))  # (x, y, w, h) crop of that render
@@ -98,7 +98,7 @@ that do have a page stays as a heading without a link.
 | `to_tiff` / `write_tiff` | `mode='color'`, `dpi=0`, `bilevel_compression='deflate'`, `pages=None` |
 
 `dpi` has one meaning in `to_pdf`, `to_epub`, `to_cbz` and `to_tiff`. `0` is
-the page's own resolution, the largest and slowest output. A value above the
+the page's own resolution, as in `Page.render`: the largest and slowest output. A value above the
 page's own resolution gives the page's own resolution too: the exports never
 upscale. `to_tiff` applies `dpi` to `mode='color'` only; `mode='bilevel'`
 always writes the mask at the page's own resolution.
