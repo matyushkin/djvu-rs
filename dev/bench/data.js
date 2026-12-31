@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798595760802,
+  "lastUpdate": 1798677184846,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -30166,6 +30166,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 30063000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "leo",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "distinct": true,
+          "id": "164f7ffe0d2c0dd007572bdd80680475c44851d1",
+          "message": "fix(iw44): decode layers above 64 megapixels\n\nThe limit is now 144 MP for a colour image, which covers an A0 sheet at\n300 dpi, and 192 MP for a gray one, which has one coefficient plane\ninstead of three.\n\nGray layers are read in bands like colour ones. Without that, a gray\nlayer that does not fit one pixmap would render as a white page without\nan error. A background over the limit is reported as too large and no\nlonger as invalid data.\n\nThe measurements are in PERF_EXPERIMENTS.md (LARGE_LAYER_LIMITS). The\nfuzz timeout grows with the worst case, from 60 to 120 s.",
+          "timestamp": "2026-12-31T02:08:43+02:00",
+          "tree_id": "323d57a542e47fd3e469727138827579efffac0a",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/164f7ffe0d2c0dd007572bdd80680475c44851d1"
+        },
+        "date": 1798677181889,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 143000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 7493000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 46848000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 45052000,
             "range": "± 0",
             "unit": "ns/iter"
           }
