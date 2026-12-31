@@ -1685,6 +1685,35 @@ fn blend_bg_row<'v>(
     BgRow::Blend(vblend.as_chunks::<4>().0, bg.width(), col_start)
 }
 
+/// A background-only output row whose footprint is one plane row tall.
+///
+/// The caller settles every question that has one answer per row, so the loop
+/// asks only for the footprint's width. With those questions inside, the loop
+/// was slower everywhere, and on AMD Zen 5 its time depended on the address the
+/// linker gave the function (BLANK_ROW_LAYOUT in PERF_EXPERIMENTS.md).
+#[inline(always)]
+fn background_row(
+    out: &mut [[u8; 4]],
+    xs: &[AreaAvgX],
+    bg: PlaneView<'_>,
+    row: &[u8],
+    bg_y: Option<(u32, u32)>,
+    tone: impl Fn(u8) -> u8,
+) {
+    let (y0, y1) = bg_y.unwrap_or((0, 0));
+    let cells = row.as_chunks::<4>().0;
+    for (pixel, ax) in out.iter_mut().zip(xs) {
+        let (r, g, b) = if ax.bg_x1 - ax.bg_x0 <= 1 {
+            cells
+                .get(ax.bg_x0 as usize)
+                .map_or((0, 0, 0), |q| (q[0], q[1], q[2]))
+        } else {
+            sample_area_avg_bounds(bg, ax.bg_x0, ax.bg_x1, y0, y1)
+        };
+        *pixel = [tone(r), tone(g), tone(b), 255];
+    }
+}
+
 /// Write one area-average row into `row_buf` (downscale).
 #[inline]
 pub(super) fn composite_rows_area_avg_one(
@@ -1792,8 +1821,24 @@ pub(super) fn composite_rows_area_avg_one(
 
     // A row whose band holds no foreground is background only (#438).
     if mask_all_bg {
-        for (pixel, ax) in row_buf.as_chunks_mut::<4>().0.iter_mut().zip(xs) {
-            put(pixel, bg_sample(ax));
+        let out = row_buf.as_chunks_mut::<4>().0;
+        match (ctx.bg, bg_row1) {
+            (None, _) => {
+                let mut white = [0; 4];
+                put(&mut white, (255, 255, 255));
+                out.iter_mut().zip(xs).for_each(|(pixel, _)| *pixel = white);
+            }
+            (Some(bg), Some(row)) if ctx.gamma_is_identity => {
+                background_row(out, xs, bg, row, bg_y, |v| v);
+            }
+            (Some(bg), Some(row)) => {
+                background_row(out, xs, bg, row, bg_y, |v| ctx.gamma_lut[v as usize]);
+            }
+            _ => {
+                for (pixel, ax) in out.iter_mut().zip(xs) {
+                    put(pixel, bg_sample(ax));
+                }
+            }
         }
         return;
     }
