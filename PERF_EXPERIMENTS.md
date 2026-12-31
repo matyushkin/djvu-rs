@@ -18211,3 +18211,75 @@ about 63 s on a CI runner that is 3 times slower; the fuzz `-timeout` goes from
 60 to 120 s. Not measured: the run on CI itself, and the memory of a hostile
 IW44 stream above 30 MB. The machine was under load, so the table
 holds CPU time.
+
+### BLANK_ROW_LAYOUT: the 1.0.0 build was up to 42 % slower on AMD Zen 5 with the same source — **Kept (simpler loop)** (2026-12-31)
+
+**Issue.** The `Benchmark` check of the 1.0.0 release PR (#1073) failed on an
+AMD EPYC 9V45. The PR changes only the version, yet `render_page/dpi/72` went
+from 25.4 to 36.0 µs in all three re-check rounds. Is it noise, and does it
+reach users?
+
+**Approach.** GitHub runners measured the `render` bench of one source under
+several version numbers, with and without forced function alignment (runs
+53007557928 and 53011189265; rustc 1.101.0, best of 2 rounds on the 9V45). The
+runner's processor is random, so 8 and then 16 machines measured. After the
+first run we read the address of `composite_rows_area_avg_one` in each binary.
+The hypothesis was "a start at 0 modulo 64 is slow". The second run tested it
+on new version numbers and on builds that force that start.
+
+**Numbers, old loop.** EPYC 9V45, second run, `render_page/dpi/72`:
+
+| Build | Start modulo 64 | µs |
+|---|---|---|
+| 1.0.0 | 0 | 33.2 |
+| 1.0.5 | 0 | 32.3 |
+| 1.0.6 | 0 | 33.1 |
+| 1.0.0-rc.3, functions aligned to 64 | 0 | 33.5 |
+| 1.0.1, functions aligned to 64 | 0 | 32.4 |
+| 1.0.1 | 48 | 24.0 |
+| 1.0.3 | 48 | 23.4 |
+| 1.0.4 | 32 | 23.4 |
+
+In the first run starts at 16, 32 and 48 took 31.8 to 32.3 µs and a start at 0
+took 45.2 µs. The function has the same instructions in all five plain builds
+of that run. Four more builds of that run also started at 0 but had their inner
+blocks padded; they were not slow (30.7 to 32.2 µs), so the start matters
+through the place it gives to the inner loop. Four other processors show no such jump (EPYC 9V74, Xeon 6975P-C,
+8573C and 8370C). EPYC 7763 has a different one: a start at 48 takes 53 µs, not
+45 µs.
+
+**Findings.** The version number goes into symbol names and strings, so it moves
+the functions; the linker aligns them to 16 bytes. The time is in the loop over
+pixels with no mask, which asked per pixel whether the page has a background,
+whether the footprint is one row tall and whether gamma is the identity. At
+start 0 one compare of that loop lies across a 64-byte line. That this compare
+is the cause is a guess: the runner exposes no hardware counters.
+
+In the 1.0.0 wheels on PyPI, 3 of the 21 for Linux x86-64 have that placement,
+read from the machine code and not timed. A crate user compiles their own
+layout.
+
+**Fix.** The row-constant questions moved out of the loop (`background_row`).
+
+**Numbers, new loop against old.** Median over 8 version numbers against the
+old builds that do not start at 0; range over the six processors:
+
+| Bench | Typical | Worst new layout |
+|---|---|---|
+| `render_page/dpi/72` | −16.8…−33.5 % | −10.4…−29.8 % |
+| `small_color_downscale_cached` | −17.6…−35.9 % | −9.8…−30.5 % |
+| `render_corpus_bilevel_dpi/dpi/72` | −15.8…−28.5 % | −2.2…−24.5 % |
+| `render_corpus_bilevel_dpi/dpi/150` | −9.8…−20.6 % | −1.0…−15.5 % |
+| `color_downscale_cached` | −6.4…−14.9 % | +1.6…−13.3 % |
+
+On the 9V45 `render_page/dpi/72` takes 19.1 to 19.8 µs in all nine new builds.
+Apple M1 Max, best of 3 alternating rounds: −7.0…−15.8 % on the same rows.
+Output: 77 files at 5 resolutions, 341 renders byte-identical; the other 44
+fail in both builds.
+
+**Decision.** Kept.
+
+**Reason.** The loop is faster on every processor measured, and the 42 % jump is
+gone. Layout still moves some rows: up to 11 % between new builds on the 9V45
+and up to 20 % on the Xeon 8370C (one machine each), so the gate can still
+report a row on a PR that changes no code.
