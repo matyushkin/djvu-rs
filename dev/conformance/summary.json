@@ -30,14 +30,14 @@
     "new_failure_count": 0,
     "new_failures": [],
     "pages_delta": 0,
-    "previous_commit": "164f7ffe0d2c0dd007572bdd80680475c44851d1",
+    "previous_commit": "521898d62323bedd7aeea864d07d9627e2bf6ae8",
     "previous_status": "pass",
     "regression": false,
     "resolved_failure_count": 0,
     "resolved_failures": [],
     "status_changed": false
   },
-  "commit": "521898d62323bedd7aeea864d07d9627e2bf6ae8",
+  "commit": "866d42b44377186c094fac3a1dfce58cd4e59ef7",
   "corpus_digest": "baed323711cbb4cee23036b0249feb5c6508ce644485e0b5c9bfba27b9d8030a",
   "diff_fuzz_registry": {
     "categories": {
@@ -6348,9 +6348,9 @@
     }
   ],
   "status": "pass",
-  "timestamp": "2026-12-31T13:46:49+00:00",
+  "timestamp": "2027-01-01T11:58:33+00:00",
   "tools": {
-    "djvu_rs": "521898d62323bedd7aeea864d07d9627e2bf6ae8",
+    "djvu_rs": "866d42b44377186c094fac3a1dfce58cd4e59ef7",
     "djvulibre": "DDJVU --- DjVuLibre-3.5.28 (Ubuntu 3.5.28-2ubuntu0.24.04.3)"
   },
   "writer_conformance": {
