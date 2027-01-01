@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1](https://github.com/matyushkin/djvu-rs/compare/v1.0.0...v1.0.1) (2027-01-01)
+
+
+### Performance Improvements
+
+* **render:** settle per-row questions before the blank-row loop ([866d42b](https://github.com/matyushkin/djvu-rs/commit/866d42b44377186c094fac3a1dfce58cd4e59ef7))
+
 ## [1.0.0](https://github.com/matyushkin/djvu-rs/compare/v1.0.0-rc.3...v1.0.0) (2026-12-31)
 
 
