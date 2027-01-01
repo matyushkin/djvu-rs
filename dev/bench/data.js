@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798726025276,
+  "lastUpdate": 1798805970085,
   "repoUrl": "https://github.com/matyushkin/djvu-rs",
   "entries": {
     "djvu-rs benchmarks": [
@@ -30262,6 +30262,54 @@ window.BENCHMARK_DATA = {
           {
             "name": "djvulibre_render_dpi_300",
             "value": 36973000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "leo",
+            "username": "matyushkin"
+          },
+          "committer": {
+            "email": "leva.matyushkin@gmail.com",
+            "name": "Leo Matyushkin",
+            "username": "matyushkin"
+          },
+          "distinct": true,
+          "id": "866d42b44377186c094fac3a1dfce58cd4e59ef7",
+          "message": "perf(render): settle per-row questions before the blank-row loop\n\nThe loop over pixels with no mask asked per pixel whether the page has a\nbackground, whether the footprint is one row tall and whether gamma is the\nidentity. All three have one answer per row.\n\nOn AMD EPYC 9V45 the old loop also ran up to 42 % slower when the linker\nstarted the function on a 64-byte boundary, which the version number alone\ncan cause. Downscaled rendering is now 17 to 34 % faster at 72 dpi on six\nx86-64 processors, and no version number tried brings the jump back.",
+          "timestamp": "2027-01-01T13:55:34+02:00",
+          "tree_id": "64f9937a41121b01c4ccd41ee50fb79896dd31b3",
+          "url": "https://github.com/matyushkin/djvu-rs/commit/866d42b44377186c094fac3a1dfce58cd4e59ef7"
+        },
+        "date": 1798805968156,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "djvulibre_render_dpi_72",
+            "value": 96000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_150",
+            "value": 4993000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 33985000,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "djvulibre_render_dpi_300",
+            "value": 32970000,
             "range": "± 0",
             "unit": "ns/iter"
           }
