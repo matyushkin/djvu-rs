@@ -1454,6 +1454,39 @@ fn parse_navm_bookmarks_truncated_entry_returns_error() {
     );
 }
 
+/// A `u16` counts the bookmarks, so an outline cannot have more than 65 535.
+/// Three levels of 255 empty children used to build 16.6 million nodes
+/// (1.6 GB) from 846 compressed bytes.
+#[test]
+fn parse_navm_bookmarks_bounds_the_node_count() {
+    use crate::bzz_encode::bzz_encode;
+    // An entry with an empty title and an empty URL.
+    fn push_tree(payload: &mut Vec<u8>, children_per_level: &[u8]) {
+        let (&n, rest) = children_per_level.split_first().unwrap_or((&0, &[]));
+        payload.extend_from_slice(&[n, 0, 0, 0, 0, 0, 0]);
+        for _ in 0..n {
+            push_tree(payload, rest);
+        }
+    }
+    let parse = |children_per_level: &[u8]| {
+        let mut payload = vec![0x00, 0x01]; // one bookmark declared
+        push_tree(&mut payload, children_per_level);
+        let bzz = bzz_encode(&payload);
+        parse_navm_bookmarks(&[crate::iff::IffChunk {
+            id: *b"NAVM",
+            data: &bzz,
+        }])
+    };
+
+    // 1 + 255 + 255 * 255 = 65 281 nodes: under the limit, and read in full
+    // although the count field declares one.
+    let bookmarks = parse(&[255, 255]).expect("65 281 bookmarks are legal");
+    assert_eq!(bookmarks[0].children.len(), 255);
+    assert_eq!(bookmarks[0].children[254].children.len(), 255);
+
+    assert!(parse(&[255, 255, 1]).is_err(), "130 306 bookmarks");
+}
+
 /// NAVM bookmark title with CP1252 bytes (0x96 en dash — DjVuLibre on
 /// Windows) must decode leniently instead of aborting the open (#524).
 #[test]

@@ -83,7 +83,9 @@ bearing bounds:
 | BZZ block / total output | 4 MiB / 256 MiB | `MAX_BLOCK_SIZE` / `MAX_OUTPUT_SIZE` |
 | IFF / FORM nesting depth | 64 | `MAX_IFF_DEPTH` |
 | NAVM bookmark depth | 256 | `MAX_NAVM_DEPTH` |
-| S-expression (ANTz) depth | 64 | `MAX_SEXPR_DEPTH` |
+| NAVM bookmark count | 65 535 | `MAX_NAVM_BOOKMARKS` |
+| S-expression (ANTz, METz) depth | 64 | `MAX_SEXPR_DEPTH` |
+| S-expression (ANTz, METz) nodes per chunk | 1 048 576 | `MAX_SEXPR_NODES` |
 | **Text-zone (TXTz) depth** | **64** | **`MAX_ZONE_DEPTH`** (#589) |
 | **Text-zone child reservation** | **≤ remaining ÷ 17 bytes** | **`MIN_ZONE_RECORD_BYTES`** (#589) |
 

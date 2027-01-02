@@ -51,6 +51,11 @@ pub enum MetadataError {
     /// (CP1252 fallback). Kept so matching code keeps compiling.
     #[error("metadata chunk is not valid UTF-8")]
     InvalidUtf8,
+
+    /// The chunk holds more than 1 048 576 atoms, strings and lists. No real
+    /// document does; a crafted one would take gigabytes of memory.
+    #[error("metadata chunk has too many elements")]
+    TooManyElements,
 }
 
 // ---- Public types -----------------------------------------------------------
@@ -91,7 +96,7 @@ pub fn parse_metadata(data: &[u8]) -> Result<DjVuMetadata, MetadataError> {
     // Decoded leniently — metadata is not structural and must not abort
     // document open over one bad byte (#524).
     let text = crate::lenient_text::decode_lossy(data);
-    Ok(parse_metadata_text(&text))
+    parse_metadata_text(&text)
 }
 
 // ---- Encoder ----------------------------------------------------------------
@@ -169,8 +174,9 @@ pub fn encode_metadata_bzz(meta: &DjVuMetadata) -> Vec<u8> {
 
 // ---- Internal parsing -------------------------------------------------------
 
-fn parse_metadata_text(text: &str) -> DjVuMetadata {
-    let sexprs = crate::sexp::parse_sexprs(text);
+fn parse_metadata_text(text: &str) -> Result<DjVuMetadata, MetadataError> {
+    let sexprs = crate::sexp::parse_sexprs(text)
+        .map_err(|crate::sexp::TooManyNodes| MetadataError::TooManyElements)?;
 
     let mut meta = DjVuMetadata::default();
 
@@ -195,7 +201,7 @@ fn parse_metadata_text(text: &str) -> DjVuMetadata {
         }
     }
 
-    meta
+    Ok(meta)
 }
 
 fn store_kv(meta: &mut DjVuMetadata, key: &str, value: &str) {

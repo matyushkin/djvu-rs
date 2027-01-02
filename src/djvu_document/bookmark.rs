@@ -22,6 +22,12 @@ pub struct DjVuBookmark {
 /// the stack.
 pub(super) const MAX_NAVM_DEPTH: u32 = 256;
 
+/// Maximum number of NAVM bookmarks: the total-count field is a `u16`, so no
+/// valid outline has more. The child counts are separate bytes, and three
+/// nested levels of 255 empty entries ask for 16.6 million nodes from less than
+/// 1 KB of compressed data.
+pub(super) const MAX_NAVM_BOOKMARKS: usize = u16::MAX as usize;
+
 /// Parse NAVM bookmarks from the chunk list of a FORM:DJVM.
 ///
 /// Returns an empty Vec if there is no NAVM chunk.
@@ -60,7 +66,8 @@ pub(super) fn parse_navm_bookmarks(chunks: &[IffChunk<'_>]) -> Result<Vec<DjVuBo
 /// Recursively parse one bookmark entry and its children.
 ///
 /// `total_counter` is a shared counter for ALL bookmark nodes across all recursion
-/// levels, matching the DjVu NAVM format's flat total-count field.
+/// levels, matching the DjVu NAVM format's flat total-count field. Children past
+/// the declared total are still read, up to [`MAX_NAVM_BOOKMARKS`].
 pub(super) fn parse_bookmark_entry(
     data: &[u8],
     pos: &mut usize,
@@ -72,6 +79,9 @@ pub(super) fn parse_bookmark_entry(
     // ~65 535), overflowing the stack. Real bookmark trees are a few levels deep.
     if depth > MAX_NAVM_DEPTH {
         return Err(DocError::Malformed("NAVM bookmark nesting too deep"));
+    }
+    if *total_counter >= MAX_NAVM_BOOKMARKS {
+        return Err(DocError::Malformed("NAVM has more than 65535 bookmarks"));
     }
     if *pos >= data.len() {
         return Err(DocError::Malformed("NAVM bookmark entry truncated"));

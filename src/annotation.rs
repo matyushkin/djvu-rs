@@ -303,7 +303,9 @@ fn parse_annotation_text(text: &str) -> Result<(Annotation, Vec<MapArea>), Annot
         return Ok((Annotation::default(), Vec::new()));
     }
 
-    let exprs = crate::sexp::parse_sexprs(text);
+    let exprs = crate::sexp::parse_sexprs(text).map_err(|crate::sexp::TooManyNodes| {
+        AnnotationError::Parse("too many elements in the annotation chunk".to_string())
+    })?;
 
     let mut annotation = Annotation::default();
     let mut mapareas = Vec::new();
