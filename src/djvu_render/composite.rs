@@ -42,9 +42,6 @@ pub(super) struct CompositeContext<'a> {
     /// instead of through `bg_x_q24`/`bg_y_q24`.
     pub(super) bg_red: u32,
     pub(super) mask: Option<&'a crate::bitmap::Bitmap>,
-    /// `mask_sub.trailing_zeros()` where mask_sub is 1 (full-res) or 4 (1/4-res).
-    /// Using a shift instead of division avoids a UDIV instruction in the hot path.
-    pub(super) mask_shift: u32,
     pub(super) fg_palette: Option<&'a FgbzPalette>,
     /// Per-pixel blit index map (same dimensions as mask). `-1` = no blit.
     pub(super) blit_map: Option<&'a [i32]>,
@@ -189,20 +186,14 @@ impl<'a> CompositeContext<'a> {
     /// across all five render entry points: the q24 cell-pitch arithmetic (where
     /// the #199 BG/FG alignment fix lives), the page-dimension lookup, and the
     /// gamma-LUT / offset / output-size plumbing. Callers decode their layers
-    /// (full or partial background, optionally sub-4 mask) and hand them here so
-    /// a q24 / offset / gamma bug can only ever be fixed in one place.
-    ///
-    /// The `(mask, mask_shift)` pair is passed in rather than derived because it
-    /// varies with the [`Detail`]: a full-detail composite may swap in the
-    /// 1/4-resolution mask via [`sub4_mask`], while coarse and progressive
-    /// composites always read the full-resolution mask.
+    /// (full or partial background) and hand them here so a q24 / offset / gamma
+    /// bug can only ever be fixed in one place.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn from_layers(
         page: &DjVuPage,
         opts: &'a RenderOptions,
         bg: Option<PlaneView<'a>>,
         mask: Option<&'a crate::bitmap::Bitmap>,
-        mask_shift: u32,
         fg_palette: Option<&'a FgbzPalette>,
         blit_map: Option<&'a [i32]>,
         fg44: Option<&'a Pixmap>,
@@ -233,7 +224,6 @@ impl<'a> CompositeContext<'a> {
             bg_y_q24,
             bg_red,
             mask,
-            mask_shift,
             fg_palette,
             blit_map,
             fg44,
@@ -276,43 +266,6 @@ impl<'a> CompositeContext<'a> {
             ..*self
         }
     }
-}
-
-/// Pick the mask and its shift for a full-detail composite.
-///
-/// At background subsample ≥ 4 (and only when no bold dilation or FGbz palette
-/// is in play, since those need full-resolution lookups) the compositor reads a
-/// pre-downsampled 1/4-resolution mask — one bit lookup per output pixel instead
-/// of 4–9. The returned shift is `mask_sub.trailing_zeros()` (2 for the 1/4-res
-/// mask, 0 for the full-res mask).
-///
-/// The 1/4-resolution mask is a shared handle out of the page cache: the cache
-/// can drop its own copy at any time (see `CacheSlot`), so the composite keeps
-/// the buffer alive through the handle.
-#[cfg(feature = "std")]
-pub(super) fn sub4_mask(
-    page: &DjVuPage,
-    bg_subsample: u32,
-    opts: &RenderOptions,
-    full_mask: Option<Arc<crate::bitmap::Bitmap>>,
-    fg_palette: Option<&FgbzPalette>,
-) -> (Option<Arc<crate::bitmap::Bitmap>>, u32) {
-    if bg_subsample >= 4 && opts.bold == 0 && fg_palette.is_none() {
-        (page_mask_sub4(page), 2)
-    } else {
-        (full_mask, 0)
-    }
-}
-
-#[cfg(not(feature = "std"))]
-pub(super) fn sub4_mask(
-    _page: &DjVuPage,
-    _bg_subsample: u32,
-    _opts: &RenderOptions,
-    full_mask: Option<Arc<crate::bitmap::Bitmap>>,
-    _fg_palette: Option<&FgbzPalette>,
-) -> (Option<Arc<crate::bitmap::Bitmap>>, u32) {
-    (full_mask, 0)
 }
 
 /// Look up the palette color for a foreground pixel at (px, py).
@@ -476,7 +429,6 @@ pub(super) fn for_each_bg_band<F>(
     opts: &RenderOptions,
     bg: &Background,
     mask: Option<&crate::bitmap::Bitmap>,
-    mask_shift: u32,
     fg_palette: Option<&FgbzPalette>,
     blit_map: Option<&[i32]>,
     fg44: Option<&Pixmap>,
@@ -496,7 +448,6 @@ where
                 opts,
                 bg.whole().map(PlaneView::whole),
                 mask,
-                mask_shift,
                 fg_palette,
                 blit_map,
                 fg44,
@@ -511,7 +462,7 @@ where
     let page_dims = (page.width() as u32, page.height() as u32);
     let full = (opts.width, opts.height);
     let template = CompositeContext::from_layers(
-        page, opts, None, mask, mask_shift, fg_palette, blit_map, fg44, gamma_lut, offset, out,
+        page, opts, None, mask, fg_palette, blit_map, fg44, gamma_lut, offset, out,
     );
     let cols = bg_cols_needed(page_dims.0, full.0, plane.0, offset.0..offset.0 + out.0);
     let mut oy0 = 0u32;
@@ -872,10 +823,9 @@ pub(super) fn composite_rows_bilevel_one(
     // source mask band [y0, y1) for this output row is row-invariant (fy is
     // fixed), so if it has no foreground bits every output pixel's coverage is 0
     // → white. One NEON-vectorised scan replaces out_w coverage calls
-    // (each of which itself scans the band). Only `mask_shift == 0` is covered —
-    // the max-pool sub-path indexes the mask at a coarser resolution. The y range
-    // is the coverage box's; `y1 <= y0` only for a mask without rows.
-    if downscale && ctx.mask_shift == 0 {
+    // (each of which itself scans the band). The y range is the coverage box's;
+    // `y1 <= y0` only for a mask without rows.
+    if downscale {
         let stride = mask.row_stride();
         let (y0, y1) = area_range(mask.height, fy, fy_step.at(oy + ctx.offset_y + 1) - fy);
         let (y0, y1) = (y0 as usize, y1 as usize);
@@ -910,16 +860,7 @@ pub(super) fn composite_rows_bilevel_one(
         let px = column.pixel().min(ctx.page_w.saturating_sub(1));
 
         // ch = 0 → black (foreground), 255 → white (background).
-        let ch = if downscale {
-            // Subsampled max-pool mask: one boolean covers the footprint already.
-            let dpx = fx >> (FRACBITS + ctx.mask_shift);
-            let dpy = fy >> (FRACBITS + ctx.mask_shift);
-            if dpx < mask.width && dpy < mask.height && mask.get(dpx, dpy) {
-                0u8
-            } else {
-                255u8
-            }
-        } else if ctx.opts.mask_aa && ctx.mask_shift == 0 {
+        let ch = if ctx.opts.mask_aa {
             // D_AA_ZOOM (opt-in): this branch is only reachable past the exact
             // 1:1 early return above, so `!downscale` here means a genuine
             // upscale (zoom > 1) in at least one axis. Bilinearly interpolate
@@ -1439,8 +1380,7 @@ fn zoom_row(
     // `composite_rows_bilinear_one` and lands here too. Mask AA must only kick in on a genuine
     // zoom (upscale in at least one axis), never on that native 1:1 case, so
     // gate on `fx_step`/`fy_step` directly rather than reusing `!downscale`.
-    let mask_upscale =
-        ctx.opts.mask_aa && ctx.mask_shift == 0 && (fx_step.grows() || fy_step.grows());
+    let mask_upscale = ctx.opts.mask_aa && (fx_step.grows() || fy_step.grows());
 
     // #963: on a native render the FG44 sample is a whole cell
     // ([`fg_native_frac`]: tx = ty = 0), where `sample_bilinear` returns
@@ -1742,35 +1682,15 @@ pub(super) fn composite_rows_area_avg_one(
     // mask footprint's y-band [y0, y1) is row-invariant; if it has no foreground
     // bits, `mask_box_any` would return false for every output pixel, so the
     // `!mask_all_bg &&` short-circuit skips the per-pixel footprint scan entirely.
-    // For `mask_shift == 0` the y range matches the coverage box.
-    //
-    // AREA_AVG_ROW_HOIST: the max-pool sub-path (mask_shift > 0) reads one
-    // coarse-mask row per output row, so take that row once here and give it
-    // the same blank-row short-circuit. `None` with `mask_shift > 0` means the
-    // row is outside the mask, where `Bitmap::get` would never be reached.
-    let shifted_row: Option<&[u8]> = match ctx.mask {
-        Some(m) if ctx.mask_shift > 0 => {
-            let pym = fy >> (FRACBITS + ctx.mask_shift);
-            let stride = m.row_stride();
-            let start = pym as usize * stride;
-            (pym < m.height)
-                .then(|| m.data.get(start..start + stride))
-                .flatten()
-        }
-        _ => None,
-    };
+    // The y range is the coverage box's.
     let mask_y = ctx
         .mask
         .map_or((0, 0), |m| area_range(m.height, fy, fy_end - fy));
-    let mask_all_bg = if ctx.mask_shift == 0 {
-        ctx.mask.is_none_or(|m| {
-            let stride = m.row_stride();
-            let (y0, y1) = (mask_y.0 as usize, mask_y.1 as usize);
-            y1 <= y0 || !m.data[y0 * stride..y1 * stride].iter().any(|&b| b != 0)
-        })
-    } else {
-        shifted_row.is_none_or(|row| !row.iter().any(|&b| b != 0))
-    };
+    let mask_all_bg = ctx.mask.is_none_or(|m| {
+        let stride = m.row_stride();
+        let (y0, y1) = (mask_y.0 as usize, mask_y.1 as usize);
+        y1 <= y0 || !m.data[y0 * stride..y1 * stride].iter().any(|&b| b != 0)
+    });
 
     // AREA_AVG_ROW_HOIST: when the background footprint is one row tall
     // (`sample_area_avg_bounds`'s 1x1 fast path for every 1-column pixel),
@@ -1850,22 +1770,10 @@ pub(super) fn composite_rows_area_avg_one(
         // of the output pixel's footprint that is foreground; blend fg/bg
         // proportionally so colour text edges get a smooth gradient instead of the
         // blocky halos the old binary `mask_box_any` produced (colour analog of the
-        // AA experiment for bilevel). The max-pool sub-path (mask_shift > 0) stays
-        // binary.
-        let coverage: u8 = if let Some(m) = ctx.mask {
-            if ctx.mask_shift > 0 {
-                // Same bit as `m.get(px, pym)`; `shifted_row` is that row.
-                let px = fx >> (FRACBITS + ctx.mask_shift);
-                let set = px < m.width
-                    && shifted_row
-                        .is_some_and(|row| (row[(px / 8) as usize] >> (7 - (px % 8))) & 1 == 1);
-                if set { 255 } else { 0 }
-            } else {
-                mask_box_coverage_bounds(m, ax.mask_x0, ax.mask_x1, mask_y.0, mask_y.1)
-            }
-        } else {
-            0
-        };
+        // AA experiment for bilevel).
+        let coverage = ctx.mask.map_or(0, |m| {
+            mask_box_coverage_bounds(m, ax.mask_x0, ax.mask_x1, mask_y.0, mask_y.1)
+        });
 
         let fg_sample = || -> (u8, u8, u8) {
             if let Some(pal) = ctx.fg_palette {

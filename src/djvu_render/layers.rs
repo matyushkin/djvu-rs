@@ -55,42 +55,6 @@ fn background_reduction(page: &DjVuPage) -> u32 {
         .unwrap_or(1)
 }
 
-/// Max-pool 4× downsample of a bilevel mask.
-///
-/// Each output pixel is 1 if any bit in the corresponding 4×4 block of `src`
-/// is set. Used by [`PageLayers::mask_sub4`] to build the 1/4-resolution mask
-/// the compositor uses for sub=4 renders instead of `mask_box_any`.
-#[cfg(feature = "std")]
-pub(crate) fn downsample_mask_4x(src: &crate::bitmap::Bitmap) -> crate::bitmap::Bitmap {
-    let out_w = src.width.div_ceil(4);
-    let out_h = src.height.div_ceil(4);
-    let mut out = crate::bitmap::Bitmap::new(out_w, out_h);
-    for oy in 0..out_h {
-        for ox in 0..out_w {
-            'outer: for dy in 0..4u32 {
-                for dx in 0..4u32 {
-                    let sx = ox * 4 + dx;
-                    let sy = oy * 4 + dy;
-                    if sx < src.width && sy < src.height && src.get(sx, sy) {
-                        out.set(ox, oy, true);
-                        break 'outer;
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The page's render-tier `mask_sub4` layer, or `None` without `std`.
-///
-/// Wraps the `std`-only [`PageLayers`] cache so the compositor's sub=4 path
-/// compiles identically with and without the `std` feature.
-#[cfg(feature = "std")]
-pub(super) fn page_mask_sub4(page: &DjVuPage) -> Option<std::sync::Arc<crate::bitmap::Bitmap>> {
-    page.render_layers().mask_sub4(page)
-}
-
 /// Is `(plane_w, plane_h)` a legal BG44/FG44 reduction of the page's own
 /// `(page_w, page_h)` (from the INFO chunk)?
 ///
@@ -588,57 +552,9 @@ impl<'a> PlaneView<'a> {
 pub(super) fn decode_layers(
     page: &DjVuPage,
     opts: &RenderOptions,
-    #[cfg_attr(not(feature = "std"), allow(unused_variables))] bg_subsample: u32,
     bg_chunk_limit: usize,
 ) -> Result<DecodedLayers, RenderError> {
-    // #607 (round 89 follow-up): an eligible sub>=4 render skips the full JB2
-    // decode entirely, whether `mask_sub4` is already warm or still cold.
-    // Eligibility mirrors `sub4_mask` (no bold dilation, no FGbz
-    // palette — those need full-resolution mask semantics); the compositor
-    // then reads only the sub4 plane, so output is pixel-identical to the
-    // full-decode path by construction.
-    //
-    // `mask_sub4(page)` (rather than the passive `mask_sub4_cached()`) is what
-    // makes this fire on a *cold* first render too: when nothing is cached yet
-    // it decodes straight to 1/4 resolution via `extract_mask_sub4` instead of
-    // decoding the full-resolution canvas and downsampling it afterward — the
-    // 12.6 MB `extract_mask` allocation round 89 flagged in the thumbnail
-    // sweep. A warm full-resolution mask (from a prior sub=1 render of this
-    // page) is still reused by downsampling it in place, never re-decoded.
-    //
-    // Restricted to full-background decodes (`bg_chunk_limit == usize::MAX`):
-    // the progressive path composites with the mask returned *here* (it never
-    // consults `sub4_mask`), so handing it a maskless layer set made
-    // progressive frames silently drop the text layer whenever this
-    // cache happened to be warm — output depended on cache warmth (#691
-    // slice 3 regression test `render_progressive_ignores_mask_sub4_warmth`).
     let plane_subsample = background_subsample(page, opts.decode_scale(page));
-    #[cfg(feature = "std")]
-    if bg_chunk_limit == usize::MAX
-        && bg_subsample >= 4
-        && opts.bold == 0
-        && page.find_chunk(b"FGbz").is_none()
-        && page.render_layers().mask_sub4(page).is_some()
-    {
-        let (bg, fg44) = if opts.permissive {
-            (
-                decode_background_chunks_permissive(page, bg_chunk_limit, plane_subsample),
-                permissive_layer(decode_fg44(page), RecoveredLayer::Foreground),
-            )
-        } else {
-            (
-                decode_background_chunks(page, bg_chunk_limit, plane_subsample)?,
-                decode_fg44(page)?,
-            )
-        };
-        return Ok(DecodedLayers {
-            bg,
-            fg_palette: None,
-            mask: None,
-            blit_map: None,
-            fg44,
-        });
-    }
 
     let bg;
     let fg_palette;

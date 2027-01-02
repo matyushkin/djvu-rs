@@ -718,8 +718,7 @@ mod tests {
         assert_eq!(full.data, stitched.data);
     }
 
-    /// Parity holds on a pure-bilevel page at a downscale that activates the
-    /// 1/4-resolution mask fast path in the full-page renderer.
+    /// Parity holds on a pure-bilevel page at a strong downscale.
     #[test]
     fn assembled_tiles_match_full_render_bilevel_downscale() {
         let doc = load_doc("boy_jb2.djvu");

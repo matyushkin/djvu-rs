@@ -100,7 +100,6 @@ impl<'a> ProgressiveDecoder<'a> {
                 bg: Background::None,
                 fg_palette,
                 mask,
-                mask_shift: 0,
                 blit_map,
                 fg44,
                 gamma_lut: build_gamma_lut(page.gamma()),

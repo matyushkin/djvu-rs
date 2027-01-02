@@ -153,8 +153,9 @@ pub fn decode(data: &[u8], shared_dict: Option<&Jb2Dict>) -> Result<Bitmap, Jb2E
 /// max-pool-downsampling by `2^shift` (block-OR reduction, floor-aligned
 /// blocks, `div_ceil` output size) — it exists purely to skip the
 /// full-resolution canvas allocation and the full-canvas downsample scan
-/// when only a coarse mask is needed (e.g. a thumbnail render composited at
-/// IW44 subsample >= 4). The arithmetic decode of the symbol dictionary and
+/// when only a coarse mask is needed. A cell is black when any of its pixels
+/// is, so text looks heavier than on the page: use [`decode`] and average the
+/// pixels when the result is meant to be looked at. The arithmetic decode of the symbol dictionary and
 /// page instructions is unavoidable either way — this only shrinks the
 /// output canvas the decoded symbols are blitted into.
 ///

@@ -502,36 +502,6 @@ fn decoded_bg44_is_populated_after_render() {
     );
 }
 
-/// `downsample_mask_4x` is render-tier logic now testable on a hand-built
-/// bitmap — no DjVu bytes to parse. Each 4×4 source block collapses to one
-/// output bit that is set iff any source bit in the block is set.
-#[test]
-fn downsample_mask_4x_max_pools_each_block() {
-    // 8×8 mask: set a single pixel in the top-left block and one in the
-    // bottom-right block; the other two blocks stay clear.
-    let mut src = crate::bitmap::Bitmap::new(8, 8);
-    src.set(1, 2, true); // top-left 4×4 block
-    src.set(6, 5, true); // bottom-right 4×4 block
-    let out = downsample_mask_4x(&src);
-    assert_eq!((out.width, out.height), (2, 2));
-    assert!(out.get(0, 0), "top-left block had a set bit");
-    assert!(!out.get(1, 0), "top-right block was empty");
-    assert!(!out.get(0, 1), "bottom-left block was empty");
-    assert!(out.get(1, 1), "bottom-right block had a set bit");
-}
-
-/// A non-multiple-of-4 mask rounds up: a 5×5 source yields a 2×2 result and
-/// the ragged edge block still max-pools its single column/row.
-#[test]
-fn downsample_mask_4x_rounds_up_ragged_edges() {
-    let mut src = crate::bitmap::Bitmap::new(5, 5);
-    src.set(4, 4, true); // lone pixel in the ragged bottom-right block
-    let out = downsample_mask_4x(&src);
-    assert_eq!((out.width, out.height), (2, 2));
-    assert!(out.get(1, 1), "ragged corner block must capture its bit");
-    assert!(!out.get(0, 0));
-}
-
 /// `render_region` applies page rotation the same way as `render_pixmap`.
 ///
 /// For a 90° CW rotation a non-square region of width×height is returned as
@@ -567,11 +537,9 @@ fn render_region_applies_rotation() {
 }
 
 /// #691: `render_region` matches the same crop of `render_pixmap` even
-/// when the downscale activates the 1/4-resolution mask fast path
-/// (`bg_subsample >= 4`, no bold, no FGbz) — the region path must take
-/// the same `sub4_mask` decision as the full-page path.
+/// at a strong downscale, where the background is read at 1/4 resolution.
 #[test]
-fn render_region_matches_full_render_crop_at_sub4() {
+fn render_region_matches_full_render_crop_at_strong_downscale() {
     let doc = load_doc("boy_jb2.djvu");
     let page = doc.page(0).unwrap();
     let opts = RenderOptions {

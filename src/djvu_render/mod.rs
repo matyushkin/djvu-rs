@@ -71,8 +71,7 @@ fn count_bg44_chunk_decode() {
 }
 
 // Structural counter for full JB2 mask decodes (test-only), mirroring
-// `BG44_CHUNK_DECODES`. Lets the #607 retained-sub4 test prove that a warm
-// downgraded page's sub≥4 re-render never re-runs the JB2 arithmetic decode.
+// `BG44_CHUNK_DECODES`. Lets a test count the mask decodes of one render.
 #[cfg(test)]
 thread_local! {
     pub(crate) static JB2_MASK_DECODES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };

@@ -20,7 +20,7 @@ pub(super) fn composite_with_bg(
         mask,
         blit_map,
         fg44,
-    } = decode_layers(page, opts, 1, usize::MAX).unwrap();
+    } = decode_layers(page, opts, usize::MAX).unwrap();
     let stride = out.0 as usize * 4;
     let mut buf = vec![0u8; stride * out.1 as usize];
     for_each_bg_band(
@@ -28,7 +28,6 @@ pub(super) fn composite_with_bg(
         opts,
         bg,
         mask.as_deref(),
-        0,
         fg_palette.as_ref(),
         blit_map.as_deref().map(Vec::as_slice),
         fg44.as_deref(),

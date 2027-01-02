@@ -948,80 +948,11 @@ fn tile_cache_back_and_forth_pan_hit_rate() {
     );
 }
 
-/// Round 89 follow-up: a *cold* thumbnail-style render (bg_subsample >= 4,
-/// no bold, no FGbz, first render of the page — nothing warm yet) must
-/// not run the full-resolution JB2 mask decode at all, and must still
-/// produce output pixel-identical to the same render done the old way
-/// (mask_sub4 built by downsampling an already-decoded full-resolution
-/// mask). Before this change, `decode_layers`'s #607 fast path required
-/// `mask_sub4` to already be warm, so the very first (cold) sub>=4
-/// render — exactly `Document::thumbnails()`'s access pattern — always
-/// paid for a full-resolution `extract_mask` canvas just to immediately
-/// downsample and discard it.
-#[cfg(feature = "std")]
-#[test]
-fn cold_thumbnail_sweep_skips_full_mask_decode() {
-    let body = || {
-        let (w, h) = {
-            let doc = load_doc("colorbook.djvu");
-            let page = doc.page(0).unwrap();
-            (page.width() as u32, page.height() as u32)
-        };
-        let opts_s4 = RenderOptions {
-            width: w / 4,
-            height: h / 4,
-            ..Default::default()
-        };
-        let opts_s1 = RenderOptions {
-            width: w,
-            height: h,
-            ..Default::default()
-        };
-
-        // Reference: force the full-resolution mask to decode and cache
-        // first (a plain sub=1 render), then take the sub4 render — this
-        // exercises `mask_sub4`'s "downsample an already-cached full mask"
-        // branch, matching pre-fix behaviour exactly.
-        let doc_warm = load_doc("colorbook.djvu");
-        let page_warm = doc_warm.page(0).unwrap();
-        let _ = render_pixmap(page_warm, &opts_s1).unwrap();
-        let reference = render_pixmap(page_warm, &opts_s4).unwrap();
-
-        // Cold: a fresh document, straight to a sub4 render — nothing
-        // warm, must decode straight to 1/4 resolution via
-        // `extract_mask_sub4` and must not touch the full-res decoder.
-        let doc_cold = load_doc("colorbook.djvu");
-        let page_cold = doc_cold.page(0).unwrap();
-        JB2_MASK_DECODES.with(|c| c.set(0));
-        let cold_s4 = render_pixmap(page_cold, &opts_s4).unwrap();
-        assert_eq!(
-            JB2_MASK_DECODES.with(|c| c.get()),
-            0,
-            "cold sub>=4 render must not run the full-resolution JB2 decode"
-        );
-
-        assert_eq!(
-            cold_s4.data, reference.data,
-            "cold sub4 thumbnail-style render must match the warm-mask-sub4 render"
-        );
-    };
-
-    #[cfg(feature = "parallel")]
-    {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(1)
-            .build()
-            .expect("build single-threaded pool for deterministic thread-local counting");
-        pool.install(body);
-    }
-    #[cfg(not(feature = "parallel"))]
-    body();
-}
-
-/// #607: `downgrade` retains the 1/4-res mask, and an eligible sub>=4
-/// re-render consumes it without re-running the JB2 decode — while
-/// producing pixel-identical output. A full-resolution re-render stays
-/// cold and also reproduces the original bytes.
+/// `downgrade` drops the JB2 mask at every scale: the next render decodes it
+/// again and reproduces the original bytes.
+///
+/// A strongly reduced render used to keep a 1/4-resolution mask across the
+/// downgrade (#607). That mask made the text too heavy, so it is gone.
 ///
 /// Under `parallel`, `decode_layers` runs the cold full-res path through
 /// `rayon::join` (#440). The same thread-local counting hazard as
@@ -1029,109 +960,30 @@ fn cold_thumbnail_sweep_skips_full_mask_decode() {
 /// increments land on a global-pool worker, so the test thread reads 0.
 /// Route the measurement through a dedicated single-worker pool (#721).
 #[test]
-fn downgrade_retains_sub4_mask_and_skips_jb2_decode() {
+fn downgrade_drops_the_mask_and_keeps_the_output() {
     let body = || {
         let doc = load_doc("colorbook.djvu");
-        let (w, h) = {
-            let p = doc.page(0).unwrap();
-            (p.width() as u32, p.height() as u32)
-        };
-        let opts_s4 = RenderOptions {
-            width: w / 4,
-            height: h / 4,
-            ..Default::default()
-        };
-        let opts_s1 = RenderOptions {
-            width: w,
-            height: h,
-            ..Default::default()
-        };
+        let page = doc.page(0).unwrap();
+        let (w, h) = (page.width() as u32, page.height() as u32);
+        for (divisor, bold) in [(1, 0), (4, 0), (4, 1)] {
+            let opts = RenderOptions {
+                width: w / divisor,
+                height: h / divisor,
+                bold,
+                ..Default::default()
+            };
+            let first = render_pixmap(page, &opts).unwrap();
+            doc.downgrade_render_caches();
 
-        // Warm the sub4 tier (this decodes the full mask once and builds
-        // mask_sub4), then downgrade.
-        let first_s4 = render_pixmap(doc.page(0).unwrap(), &opts_s4).unwrap();
-        let first_s1 = render_pixmap(doc.page(0).unwrap(), &opts_s1).unwrap();
-        doc.downgrade_render_caches();
-        assert!(
-            doc.page(0)
-                .unwrap()
-                .render_layers()
-                .mask_sub4_cached()
-                .is_some(),
-            "downgrade must retain mask_sub4"
-        );
-
-        // Structural proof: the warm sub4 re-render must not invoke the JB2
-        // decoder at all.
-        JB2_MASK_DECODES.with(|c| c.set(0));
-        let second_s4 = render_pixmap(doc.page(0).unwrap(), &opts_s4).unwrap();
-        assert_eq!(
-            JB2_MASK_DECODES.with(|c| c.get()),
-            0,
-            "warm sub4 re-render after downgrade must not re-run the JB2 decode"
-        );
-        assert_eq!(first_s4.data, second_s4.data, "sub=4 output changed");
-
-        // Full-resolution re-render: cold (decodes the mask again), output
-        // unchanged.
-        JB2_MASK_DECODES.with(|c| c.set(0));
-        let second_s1 = render_pixmap(doc.page(0).unwrap(), &opts_s1).unwrap();
-        assert!(
-            JB2_MASK_DECODES.with(|c| c.get()) > 0,
-            "full-res re-render after downgrade must cold-decode the mask"
-        );
-        assert_eq!(first_s1.data, second_s1.data, "sub=1 output changed");
-    };
-
-    #[cfg(feature = "parallel")]
-    {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(1)
-            .build()
-            .expect("build single-threaded pool for deterministic thread-local counting");
-        pool.install(body);
-    }
-    #[cfg(not(feature = "parallel"))]
-    body();
-}
-
-/// #607 eligibility guard: bold dilation needs the full-resolution mask,
-/// so a bold sub>=4 render after downgrade must decode it (and match the
-/// pre-downgrade bold render exactly).
-///
-/// Same `parallel` + thread-local counting wrap as
-/// [`downgrade_retains_sub4_mask_and_skips_jb2_decode`] (#721).
-#[test]
-fn downgraded_sub4_with_bold_still_full_decodes() {
-    let body = || {
-        let doc = load_doc("colorbook.djvu");
-        let (w, h) = {
-            let p = doc.page(0).unwrap();
-            (p.width() as u32, p.height() as u32)
-        };
-        let opts_bold = RenderOptions {
-            width: w / 4,
-            height: h / 4,
-            bold: 1,
-            ..Default::default()
-        };
-        let first = render_pixmap(doc.page(0).unwrap(), &opts_bold).unwrap();
-        // Also warm the plain sub4 tier so mask_sub4 survives the downgrade.
-        let opts_s4 = RenderOptions {
-            width: w / 4,
-            height: h / 4,
-            ..Default::default()
-        };
-        let _ = render_pixmap(doc.page(0).unwrap(), &opts_s4).unwrap();
-        doc.downgrade_render_caches();
-
-        JB2_MASK_DECODES.with(|c| c.set(0));
-        let second = render_pixmap(doc.page(0).unwrap(), &opts_bold).unwrap();
-        assert!(
-            JB2_MASK_DECODES.with(|c| c.get()) > 0,
-            "bold render must not take the retained-sub4 shortcut"
-        );
-        assert_eq!(first.data, second.data, "bold sub=4 output changed");
+            JB2_MASK_DECODES.with(|c| c.set(0));
+            let second = render_pixmap(page, &opts).unwrap();
+            assert_eq!(
+                JB2_MASK_DECODES.with(|c| c.get()),
+                1,
+                "1/{divisor}, bold {bold}: one mask decode after a downgrade"
+            );
+            assert_eq!(first.data, second.data, "1/{divisor}, bold {bold}");
+        }
     };
 
     #[cfg(feature = "parallel")]
@@ -1551,16 +1403,15 @@ fn render_progressive_all_seals_chunk_loop() {
 }
 
 /// #691 slice 3 regression: a progressive frame must not depend on
-/// whether the retained 1/4-res mask cache (#607) is warm. The fast
-/// path in `decode_layers` used to hand the progressive path a maskless
-/// layer set, so a prior full render at the same downscale silently
-/// dropped the text layer from every later progressive frame.
+/// whether the page cache is warm. A 1/4-resolution mask fast path (#607,
+/// removed since) used to hand the progressive path a maskless layer set,
+/// so a prior full render at the same downscale silently dropped the text
+/// layer from every later progressive frame.
 #[cfg(feature = "std")]
 #[test]
-fn render_progressive_ignores_mask_sub4_warmth() {
-    // colorbook.djvu: multi-chunk BG44, JB2 mask, no FGbz palette — at a
-    // strong downscale it is exactly the page shape the #607 fast path
-    // triggers on.
+fn render_progressive_ignores_cache_warmth() {
+    // colorbook.djvu: multi-chunk BG44, JB2 mask, no FGbz palette — the page
+    // shape that showed the fault, at a strong downscale.
     let opts = RenderOptions {
         width: 61,
         height: 83,
@@ -1573,13 +1424,9 @@ fn render_progressive_ignores_mask_sub4_warmth() {
     };
     let doc = load_doc("colorbook.djvu");
     let page = doc.page(0).unwrap();
-    // Warm the sub4 mask cache the way any interactive session would:
+    // Warm the page cache the way any interactive session would:
     // with a plain full render at the same output size.
     let _ = render_pixmap(page, &opts).unwrap();
-    assert!(
-        page.render_layers().mask_sub4_cached().is_some(),
-        "precondition: the full render must have retained the sub4 mask"
-    );
     let warm = progressive_frame(page, &opts, 1).unwrap();
     assert_eq!(
         cold.data, warm.data,
@@ -1983,4 +1830,30 @@ fn lookup_palette_color_fallback_without_blit_map() {
         (0, 128, 0),
         "should fall back to first color"
     );
+}
+
+/// A thumbnail leaves no full-resolution mask behind, plain or with blit
+/// indices, and keeps one that an earlier render cached.
+#[test]
+fn a_thumbnail_keeps_the_mask_cache_as_it_was() {
+    for file in ["colorbook.djvu", "DjVu3Spec_bundled.djvu"] {
+        let data = std::fs::read(assets_path().join(file)).unwrap();
+        let doc = crate::Document::from_bytes(data).unwrap();
+        for i in 0..doc.page_count().min(4) {
+            let page = doc.page(i).unwrap();
+            let layers = page.page.render_layers();
+            let thumbnail = || {
+                page.thumbnail_with_strategy(128, 128, crate::ThumbnailStrategy::RenderOnly)
+                    .unwrap()
+            };
+
+            let cold = thumbnail();
+            assert!(!layers.has_mask(), "{file} page {i}: a mask stayed");
+
+            page.render_to_size(400, 500).unwrap();
+            assert!(layers.has_mask(), "{file} page {i}: no mask to keep");
+            assert!(cold.data == thumbnail().data, "{file} page {i}");
+            assert!(layers.has_mask(), "{file} page {i}: the mask is gone");
+        }
+    }
 }

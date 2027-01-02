@@ -36,7 +36,6 @@ pub(super) struct Composite<'p> {
     pub(super) bg: Background,
     pub(super) fg_palette: Option<FgbzPalette>,
     pub(super) mask: Option<Arc<crate::bitmap::Bitmap>>,
-    pub(super) mask_shift: u32,
     pub(super) blit_map: Option<Arc<Vec<i32>>>,
     pub(super) fg44: Option<Arc<Pixmap>>,
     pub(super) gamma_lut: [u8; 256],
@@ -58,7 +57,6 @@ impl<'p> Composite<'p> {
             height: opts.height.max(1),
             ..*opts
         };
-        let bg_subsample = best_iw44_subsample(opts.decode_scale(page));
         let DecodedLayers {
             bg,
             fg_palette,
@@ -66,8 +64,8 @@ impl<'p> Composite<'p> {
             blit_map,
             fg44,
         } = match detail {
-            Detail::Full => decode_layers(page, opts, bg_subsample, usize::MAX)?,
-            Detail::Chunks(n) => decode_layers(page, opts, bg_subsample, n)?,
+            Detail::Full => decode_layers(page, opts, usize::MAX)?,
+            Detail::Chunks(n) => decode_layers(page, opts, n)?,
             Detail::Coarse => DecodedLayers {
                 bg: decode_background_chunks(
                     page,
@@ -80,15 +78,6 @@ impl<'p> Composite<'p> {
                 fg44: None,
             },
         };
-        // Only a full-detail composite reads the 1/4-res mask: the
-        // progressive frames always used the full-resolution one, and a
-        // region is a crop of the full render, so it makes the same choice
-        // (#691).
-        let (mask, mask_shift) = if detail == Detail::Full {
-            sub4_mask(page, bg_subsample, opts, mask, fg_palette.as_ref())
-        } else {
-            (mask, 0)
-        };
         Ok(Self {
             page,
             canvas,
@@ -96,7 +85,6 @@ impl<'p> Composite<'p> {
             bg,
             fg_palette,
             mask,
-            mask_shift,
             blit_map,
             fg44,
             gamma_lut: build_gamma_lut(page.gamma()),
@@ -128,7 +116,6 @@ impl<'p> Composite<'p> {
             &self.canvas,
             &self.bg,
             self.mask.as_deref(),
-            self.mask_shift,
             self.fg_palette.as_ref(),
             self.blit_map.as_deref().map(Vec::as_slice),
             self.fg44.as_deref(),
@@ -178,7 +165,6 @@ impl<'p> Composite<'p> {
             &self.canvas,
             self.bg.whole().map(PlaneView::whole),
             self.mask.as_deref(),
-            self.mask_shift,
             self.fg_palette.as_ref(),
             self.blit_map.as_deref().map(Vec::as_slice),
             self.fg44.as_deref(),

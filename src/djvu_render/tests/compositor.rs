@@ -49,7 +49,6 @@ pub(super) fn synth_ctx<'a>(
         bg_y_q24,
         bg_red,
         mask,
-        mask_shift: 0,
         fg_palette: None,
         blit_map: None,
         fg44: None,

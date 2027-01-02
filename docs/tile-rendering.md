@@ -223,8 +223,12 @@ the sync tile tests the bindings delegate to.
 the full-resolution JB2 mask, while `render_into`/`render_rows` switch to a
 pre-downsampled 1/4-resolution mask at background subsample ≥ 4 (no bold, no
 FGbz). Region renders of heavily downscaled pages therefore diverged from
-the matching crop of the full render. Both region entry points now take the
-same `resolve_sub4_mask` decision (`render_region_matches_full_render_crop_at_sub4`).
+the matching crop of the full render. Both region entry points then took the
+same decision (`render_region_matches_full_render_crop_at_strong_downscale`).
+
+The 1/4-resolution mask was removed later: it painted a whole 4×4 block for
+one black pixel, which made reduced text too heavy. Every render now reads the
+full-resolution mask.
 
 ## Renderer fix that fell out of slice 3
 
@@ -232,9 +236,9 @@ same `resolve_sub4_mask` decision (`render_region_matches_full_render_crop_at_su
 full render at the same strong downscale had retained the 1/4-resolution
 mask (#607 fast path), `decode_layers` handed the progressive path a
 maskless layer set and the text layer silently vanished from every later
-progressive frame. The fast path is now restricted to full-background
-decodes, which the non-progressive paths resolve through
-`resolve_sub4_mask` (`render_progressive_ignores_mask_sub4_warmth`).
+progressive frame. The fast path was restricted to full-background decodes,
+and later removed together with that mask
+(`render_progressive_ignores_cache_warmth`).
 
 ## Planned follow-ups (#691)
 

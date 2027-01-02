@@ -1072,9 +1072,19 @@ impl<'a> Page<'a> {
 
     /// Render-fallback path: full decode + downscale to fit `max_w × max_h`.
     /// Never reads a `TH44` chunk.
+    ///
+    /// Reads a full-resolution mask that is already cached, but does not leave
+    /// one behind: a grid draws each page once, and the mask of a 300 dpi page
+    /// takes about 1 MB.
     fn render_fit_to_box(&self, max_w: u32, max_h: u32) -> Result<Pixmap, Error> {
         let opts = djvu_render::RenderOptions::fit_to_box(self.page, max_w, max_h);
-        self.render_with(&opts)
+        let layers = self.page.render_layers();
+        let had_mask = layers.has_mask();
+        let thumbnail = self.render_with(&opts);
+        if !had_mask {
+            layers.drop_mask();
+        }
+        thumbnail
     }
 
     /// If `pm` exceeds `max_w × max_h`, Lanczos-3 downscale it to fit

@@ -881,65 +881,6 @@ fn djvi_incl_page_mask_renders_ok() {
     );
 }
 
-/// `extract_mask_sub4` must be bit-for-bit identical to decoding the full
-/// mask and then max-pool-downsampling it by 4 (round 89 follow-up: this
-/// is what lets the thumbnail path skip the full-resolution JB2 canvas).
-#[test]
-fn mask_sub4_matches_extract_mask_then_downsample() {
-    let data = std::fs::read(
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/boy_jb2.djvu"),
-    )
-    .expect("boy_jb2.djvu must exist");
-    let doc = DjVuDocument::parse(&data).expect("parse must succeed");
-    let page = doc.page(0).expect("page 0 must exist");
-
-    let full = page
-        .extract_mask()
-        .expect("extract_mask must succeed")
-        .expect("boy_jb2.djvu page must have a JB2 mask");
-    let expected = crate::djvu_render::downsample_mask_4x(&full);
-
-    let actual = page
-        .extract_mask_sub4()
-        .expect("extract_mask_sub4 must succeed")
-        .expect("boy_jb2.djvu page must have a JB2 mask");
-
-    assert_eq!(expected.width, actual.width);
-    assert_eq!(expected.height, actual.height);
-    assert_eq!(expected.data, actual.data, "sub4 mask mismatch");
-}
-
-/// Same equivalence check on a page with a shared dictionary (INCL /
-/// Djbz), which `extract_mask_sub4` resolves the same way `extract_mask`
-/// does before decoding.
-#[test]
-fn mask_sub4_matches_extract_mask_then_downsample_shared_dict() {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/DjVu3Spec_bundled.djvu");
-    let data = std::fs::read(&path).expect("DjVu3Spec_bundled.djvu must exist");
-    let doc = DjVuDocument::parse(&data).expect("parse must succeed");
-    let page = doc
-        .pages
-        .iter()
-        .find(|p| p.shared_djbz.is_some())
-        .expect("at least one page must have a shared dict");
-
-    let full = page
-        .extract_mask()
-        .expect("extract_mask must succeed")
-        .expect("page must have a JB2 mask");
-    let expected = crate::djvu_render::downsample_mask_4x(&full);
-
-    let actual = page
-        .extract_mask_sub4()
-        .expect("extract_mask_sub4 must succeed")
-        .expect("page must have a JB2 mask");
-
-    assert_eq!(expected.width, actual.width);
-    assert_eq!(expected.height, actual.height);
-    assert_eq!(expected.data, actual.data, "sub4 mask mismatch");
-}
-
 /// Pages without INCL still render correctly (no regression).
 #[test]
 fn no_regression_non_incl_pages() {

@@ -281,6 +281,9 @@ renders djvu-rs applies a cascade of optimizations: (1) partial BG44 decode (fir
 only), (2) cached 1/4-res max-pool mask pyramid (single bit lookup per pixel), (3)
 bit-shift instead of UDIV for bg/mask coordinate transforms.  Cold render includes
 document setup, ZP arithmetic decode for the first BG44 chunk, wavelet, and composite.
+The mask pyramid (2) was removed on 2027-01-02 because it made reduced text too
+heavy, so the numbers in this table describe the older code; see
+`REDUCED_INK_FULL_MASK` in [`PERF_EXPERIMENTS.md`](PERF_EXPERIMENTS.md).
 
 ### Native render stage breakdown (#281)
 

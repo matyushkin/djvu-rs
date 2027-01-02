@@ -18283,3 +18283,61 @@ fail in both builds.
 gone. Layout still moves some rows: up to 11 % between new builds on the 9V45
 and up to 20 % on the Xeon 8370C (one machine each), so the gate can still
 report a row on a PR that changes no code.
+
+### REDUCED_INK_FULL_MASK (2027-01-02) — reduced pages read the full-resolution mask
+
+**Issue.** At 0.4 of the page size and below, the compositor read a mask of 1/4
+resolution in which a 4×4 cell is black if any of its 16 pixels is black. Text
+came out too heavy. Ink (mean darkness, in %) of `DjVu3Spec_bundled.djvu` page 1:
+15.7 at full size, 33.5 at 0.4. DjVuLibre keeps 15.75. Other files had +7 to
++48 %. The cache was added for speed (C5_SUB4_MASK, THUMB_NO_EXTRACT_MASK), and
+its tests compared the two ways to build that mask, never the result with the
+page.
+
+**Approach.** The 1/4 mask and every branch that used it are gone. Each scale
+counts the black pixels under an output pixel in the full mask. A thumbnail drops
+the full mask it decoded, because a grid draws each page once. An earlier cached
+mask stays. `tests/render_reduced_ink.rs` holds the ink within 3 % of the full
+size at 0.5, 0.4, 1/3, 1/4 and 1/8; on the old code it fails at 0.4.
+
+**Numbers, ink.** All scales and test files are within ±0.3 % of the full size.
+
+**Numbers, thumbnail grid** (128 px, `RenderOnly`, whole document, median of 5,
+Apple M1 Max, allocator counters; second of two rounds):
+
+| File | ms, old → new | MB kept, old → new | MB peak, old → new |
+|---|---|---|---|
+| DjVu3Spec_bundled | 401 → 315 | 247.9 → 5.1 | 290.5 → 47.3 |
+| malliavin | 688 → 247 | 18.7 → 6.1 | 18.7 → 7.8 |
+| colorbook | 638 → 540 | 26.9 → 23.1 | 27.3 → 24.5 |
+| pathogenic_bacteria_1896 | 9342 → 6334 | 111.1 → 62.6 | 111.7 → 64.8 |
+| watchmaker | 85 → 53 | 5.1 → 4.3 | 5.2 → 5.5 |
+| cable_1973_100133 | 5.7 → 5.2 | 0.8 → 0.7 | 1.0 → 1.9 |
+
+The first round on a busy machine had the two colour books 13 to 17 % slower.
+DjVu3Spec kept the mask with blit indices (4 bytes per pixel) before. Total
+allocation grows 1.5 to 7.6 times on the files without such a mask, because each
+page allocates its full mask once.
+
+**Numbers, one page** (median of 25, first render | repeated render, ms, old →
+new):
+
+| File | 0.4 | 0.25 | 0.125 |
+|---|---|---|---|
+| DjVu3Spec_bundled | 7.04 → 6.67 \| 1.62 → 3.98 | 5.98 → 4.81 \| 0.64 → 2.12 | 5.46 → 3.85 \| 0.16 → 1.22 |
+| problem_page | 12.29 → 11.82 \| 3.34 → 5.88 | 10.25 → 8.48 \| 1.28 → 2.65 | 9.03 → 7.01 \| 0.32 → 1.21 |
+| colorbook | 17.31 → 17.96 \| 2.14 → 4.22 | 12.63 → 12.01 \| 0.86 → 1.88 | 8.85 → 7.89 \| 0.23 → 1.00 |
+| carte | 57.26 → 55.86 \| 5.50 → 13.94 | 54.91 → 47.35 \| 2.37 → 6.00 | 43.16 → 34.34 \| 0.67 → 1.91 |
+
+A page rendered at a reduced size outside the thumbnail functions now keeps its
+full mask, about 1 MB at 300 dpi and not 1/16 of that, inside the 256 MiB cache
+budget. A render after `downgrade_render_caches` decodes the mask again.
+
+**Tried and dropped.** One 64-bit load and popcount per footprint row: 5 to 10 %
+on the repeated render, unclear on colour pages. Not worth a second path.
+
+**Decision.** Kept.
+
+**Reason.** The old output was wrong. The first render, which is the one a user
+waits for, costs about the same or less; a repeated reduced render is 2 to 8
+times slower but stays at 1 to 14 ms.

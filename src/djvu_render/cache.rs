@@ -116,12 +116,10 @@ impl TileCacheState {
 ///
 /// These are the decoded wavelet / bitmap forms the compositor consumes —
 /// background (`bg44`, plus the first-chunk-only `bg44_partial` used at
-/// subsample ≥ 4), the JB2 mask (`mask`), its quarter-resolution max-pool
-/// downsample (`mask_sub4`, a pure compositor concern), and the FG44 colour
-/// layer (`fg44`). They live here in the render tier rather than on
-/// [`DjVuPage`] so the page model stays close to its raw bytes and every
-/// render concern — including compositor subsampling — concentrates in one
-/// place.
+/// subsample ≥ 4), the JB2 mask (`mask`), and the FG44 colour layer (`fg44`).
+/// They live here in the render tier rather than on [`DjVuPage`] so the page
+/// model stays close to its raw bytes and every render concern concentrates
+/// in one place.
 ///
 /// Each layer is decoded lazily and cached, so repeated renders of the same
 /// page (e.g. thumbnails then full resolution) reuse the expensive ZP
@@ -346,7 +344,6 @@ pub(crate) struct PageLayers {
     pub(super) bg44: CacheSlot<Iw44Image>,
     pub(super) bg44_partial: CacheSlot<Iw44Image>,
     pub(super) mask: CacheSlot<crate::bitmap::Bitmap>,
-    pub(super) mask_sub4: CacheSlot<crate::bitmap::Bitmap>,
     pub(super) fg44: CacheSlot<Pixmap>,
     // Full-resolution (subsample=1) RGB Pixmap derived from bg44. Cached so
     // repeated renders of the same page skip the 2–3 ms IW44 IDWT + YCbCr→RGB
@@ -475,7 +472,6 @@ impl PageLayers {
             bg44: CacheSlot::new(Iw44Image::heap_bytes),
             bg44_partial: CacheSlot::new(Iw44Image::heap_bytes),
             mask: CacheSlot::new(|b| b.data.len()),
-            mask_sub4: CacheSlot::new(|b| b.data.len()),
             fg44: CacheSlot::new(|p| p.data.len()),
             bg_rgb_s1: CacheSlot::new(|p| p.data.len()),
             bg_rgb_s2: CacheSlot::new(|p| p.data.len()),
@@ -493,17 +489,16 @@ impl PageLayers {
     }
 
     /// The number of layers [`layers`](Self::layers) returns.
-    pub(crate) const LAYER_COUNT: usize = 13;
+    pub(crate) const LAYER_COUNT: usize = 12;
 
-    /// Every layer of this cache as the governor sees it (#813): the twelve
-    /// decoded/derived slots and the composited-tile store as the thirteenth.
+    /// Every layer of this cache as the governor sees it (#813): the eleven
+    /// decoded/derived slots and the composited-tile store as the twelfth.
     /// Order is fixed but carries no meaning; the sweep ranks by tick.
     pub(crate) fn layers(&self) -> [&dyn CacheLayer; Self::LAYER_COUNT] {
         [
             &self.bg44,
             &self.bg44_partial,
             &self.mask,
-            &self.mask_sub4,
             &self.fg44,
             &self.bg_rgb_s1,
             &self.bg_rgb_s2,
@@ -537,8 +532,8 @@ impl PageLayers {
     }
 
     /// C5_COMPRESS: drop the expensive full-resolution derivations —
-    /// `bg44`/`bg44_partial` coefficient images, `bg_rgb_s1`, mask +
-    /// `mask_sub4`, `fg44`, `mask_indexed`, and the composited-tile cache —
+    /// `bg44`/`bg44_partial` coefficient images, `bg_rgb_s1`, `mask`,
+    /// `fg44`, `mask_indexed`, and the composited-tile cache —
     /// while **preserving** any already-cached `bg_rgb_s2` / `bg_rgb_s4`
     /// downscaled RGB pixmap.
     ///
@@ -556,10 +551,6 @@ impl PageLayers {
         self.bg44.clear();
         self.bg44_partial.clear();
         self.mask.clear();
-        // mask_sub4 intentionally preserved (#607): ~1/16 of the packed mask
-        // bytes keeps sub>=4 re-renders (thumbnails, zoomed-out pans) warm
-        // without re-running the JB2 arithmetic decode. `decode_layers`
-        // consults it before forcing a full mask decode.
         self.fg44.clear();
         self.mask_indexed.clear();
         self.bg_rgb_s1.clear();
@@ -569,6 +560,18 @@ impl PageLayers {
         // bg_rgb_s2 / bg_rgb_s4 / bg_rgb_subhi / access tick intentionally
         // preserved — all three are the cheap downscaled tiers a later
         // zoomed-out render reuses.
+        self.report_bytes();
+    }
+
+    /// Whether a full-resolution mask is cached, plain or with blit indices.
+    pub(crate) fn has_mask(&self) -> bool {
+        self.mask.is_computed() || self.mask_indexed.is_computed()
+    }
+
+    /// Drop the cached full-resolution masks.
+    pub(crate) fn drop_mask(&self) {
+        self.mask.clear();
+        self.mask_indexed.clear();
         self.report_bytes();
     }
 
@@ -903,45 +906,6 @@ impl PageLayers {
             count_jb2_mask_decode();
             page.extract_mask().ok().flatten()
         })
-    }
-
-    /// A 1/4-resolution max-pool downsample of the mask. Each bit is 1 if any
-    /// bit in the corresponding 4×4 block is set, letting the compositor do
-    /// one lookup per output pixel at subsample ≥ 4 instead of 4–9. Purely a
-    /// compositor optimisation, which is why it lives in the render tier
-    /// rather than on the page.
-    ///
-    /// If the full-resolution mask is already cached (e.g. a prior
-    /// native-resolution render of this page), downsamples that instead of
-    /// decoding again. Otherwise decodes straight to 1/4 resolution via
-    /// [`DjVuPage::extract_mask_sub4`] — the thumbnail / heavy-downscale
-    /// path's common case — skipping the full-resolution JB2 canvas
-    /// allocation and the full-canvas downsample scan (round 89 follow-up:
-    /// `extract_mask` was 12.6 MB of the 47 MB thumbnail-sweep allocation
-    /// total, decoded only to be immediately downsampled and discarded).
-    pub(crate) fn mask_sub4(
-        &self,
-        page: &DjVuPage,
-    ) -> Option<std::sync::Arc<crate::bitmap::Bitmap>> {
-        self.fill(&self.mask_sub4, || {
-            if let Some(full) = self.mask.peek() {
-                return Some(downsample_mask_4x(&full));
-            }
-            page.extract_mask_sub4().ok().flatten()
-        })
-    }
-
-    /// Peek at an already-built 1/4-resolution mask without triggering any
-    /// decode. `Some` only when a previous sub>=4 render populated the slot
-    /// (possibly retained across [`downgrade`](Self::downgrade), #607).
-    ///
-    /// Test-only: `decode_layers` used to gate its #607 fast path on this
-    /// (only firing when already warm); it now calls `mask_sub4` directly so
-    /// a *cold* sub>=4 render benefits too (round 89 follow-up). Kept as a
-    /// non-triggering cache-warmth probe for the structural regression tests.
-    #[cfg(test)]
-    pub(crate) fn mask_sub4_cached(&self) -> Option<std::sync::Arc<crate::bitmap::Bitmap>> {
-        self.mask_sub4.peek()
     }
 
     /// The decoded FG44 foreground colour layer, decoding on first call.
